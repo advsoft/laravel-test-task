@@ -1,0 +1,20 @@
+<?php
+
+declare(strict_types=1);
+
+return [
+    'topics' => [
+        'events' => env('TRADE_LEDGER_TOPIC_EVENTS', 'mt5.trade-events'),
+        'retry' => env('TRADE_LEDGER_TOPIC_RETRY', 'mt5.trade-events.retry'),
+        'dlq' => env('TRADE_LEDGER_TOPIC_DLQ', 'mt5.trade-events.dlq'),
+    ],
+
+    'consumer_group' => env('TRADE_LEDGER_CONSUMER_GROUP', 'trade-ledger'),
+
+    'retry_consumer_group' => env('TRADE_LEDGER_RETRY_CONSUMER_GROUP', 'trade-ledger-retry'),
+
+    'retry' => [
+        'max_attempts' => (int) env('TRADE_LEDGER_RETRY_MAX_ATTEMPTS', 5),
+        'base_delay_ms' => (int) env('TRADE_LEDGER_RETRY_BASE_DELAY_MS', 200),
+    ],
+];

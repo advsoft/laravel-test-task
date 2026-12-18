@@ -50,7 +50,7 @@ Brief: `task.md` section 5, Task 1. Contracts: `docs/ai/trade-ledger-spec.md`.
   plain string; escaping is the client's job and is tested in Task 5).
 - `TradingAccountPolicy::view(User, TradingAccount)`: owner allowed, otherwise
   `Response::denyAsNotFound()`. Controllers call `Gate::authorize('view', $account)`.
-- Error envelope in `bootstrap/app.php` `withExceptions()` for `api/*` requests: map
+- Error envelope in `src/bootstrap/app.php` `withExceptions()` for `api/*` requests: map
   `ValidationException`, `AuthenticationException`, `ModelNotFoundException` /
   `NotFoundHttpException`, `ThrottleRequestsException` and the fallback to the format and
   codes in the spec. Always JSON for `api/*` (`shouldRenderJsonWhen`).

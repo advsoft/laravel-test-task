@@ -9,9 +9,9 @@ Services and startup order: see `docs/ai/architecture.md`.
 - `compose.yaml`
 - `docker/php/Dockerfile`, `docker/php/entrypoint.sh`, `docker/php/php.ini`
 - `docker/nginx/default.conf`
-- `docker/postgres/init/01-test-db.sql`, `docker/postgres/postgresql.conf`
-- `.env.example`, `.dockerignore`, `.gitattributes`, `.editorconfig`, `.gitignore`
-- `config/trade_ledger.php`
+- `docker/postgres/init/01-test-db.sh`, `docker/postgres/postgresql.conf`
+- `src/.env.example`, `.dockerignore`, `.gitattributes`, `.editorconfig`, `src/.gitignore`
+- `src/config/trade_ledger.php`
 
 ## Steps
 
@@ -33,26 +33,26 @@ Services and startup order: see `docs/ai/architecture.md`.
    `stop_grace_period: 30s`.
 7. Kafka: one Apache Kafka broker (`KAFKA_PROCESS_ROLES=broker,controller`, which is how the
    official Kafka 4 image runs a single node), listeners
-   `PLAINTEXT://kafka:9092` and `EXTERNAL://localhost:29092`, `auto.create.topics.enable=false`.
+   `PLAINTEXT://kafka:9092`, `auto.create.topics.enable=false`. The broker is not published to the host.
    `kafka-init` runs `kafka-topics.sh --create --if-not-exists` for
    `mt5.trade-events` (6 partitions), `mt5.trade-events.retry` (6 partitions) and
    `mt5.trade-events.dlq` (3 partitions).
 8. PostgreSQL: init script creates `trade_ledger_test`; `postgresql.conf` sets
    `shared_buffers=256MB`, `work_mem=16MB`, `track_io_timing=on`.
-9. `phpunit.xml`: `DB_CONNECTION=pgsql`, `DB_DATABASE=trade_ledger_test`,
+9. `src/phpunit.xml`: `DB_CONNECTION=pgsql`, `DB_DATABASE=trade_ledger_test`,
    `BROADCAST_CONNECTION=null`, `QUEUE_CONNECTION=sync`.
-10. `config/trade_ledger.php`: topic names, both consumer group ids, retry attempts and base
+10. `src/config/trade_ledger.php`: topic names, both consumer group ids, retry attempts and base
     delay, all read from env with defaults.
 11. README: start, stop, reset (`docker compose down -v`), ports, Windows bind-mount note.
 
 ## Acceptance checklist
 
-- [ ] `docker compose down -v && docker compose up` finishes with all long-running services
+- [x] `docker compose down -v && docker compose up` finishes with all long-running services
       healthy and `init` and `kafka-init` exited with code 0.
-- [ ] `curl localhost:8080/up` returns 200.
-- [ ] kafka-ui on `localhost:8081` shows the events, retry and DLQ topics, the `trade-ledger`
+- [x] `curl localhost:8080/up` returns 200.
+- [x] kafka-ui on `localhost:8081` shows the events, retry and DLQ topics, the `trade-ledger`
       group with 2 members, and the `trade-ledger-retry` group with 1 member.
-- [ ] `docker compose exec app php artisan test` passes using `trade_ledger_test`.
-- [ ] `docker compose exec app vendor/bin/phpstan analyse` is clean.
-- [ ] No secrets committed; `.env` is ignored.
-- [ ] README and JOURNEY updated.
+- [x] `docker compose exec app php artisan test` passes using `trade_ledger_test`.
+- [x] `docker compose exec app vendor/bin/phpstan analyse` is clean.
+- [x] No secrets committed; `.env` is ignored.
+- [x] README and JOURNEY updated.

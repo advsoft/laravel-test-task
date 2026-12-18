@@ -14,7 +14,7 @@ and must already exist: `ledger_entries.event_id`, and `(trading_account_id, pos
   No `updated_at`.
 - Model `EventInbox`, with a factory. `payload_sha256` is the SHA-256 of the raw message body.
 
-## Components (`app/Ingestion/`)
+## Components (`src/app/Ingestion/`)
 
 - `TradeEventPayload` (`final readonly`): `fromJson(string $raw): self` validates against the
   spec and throws `MalformedEventException` with a `DlqReason`. Amounts stay strings.

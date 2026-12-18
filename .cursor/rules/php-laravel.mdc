@@ -17,7 +17,7 @@ alwaysApply: false
 
 - Controllers are thin: authorize, validate (Form Request), call one Action or Service,
   return an API Resource. No queries or business logic in controllers.
-- Business logic lives in `app/Actions` (one public `handle` or `__invoke`) or `app/Ingestion`.
+- Business logic lives in `src/app/Actions` (one public `handle` or `__invoke`) or `src/app/Ingestion`.
 - Authorization goes through Policies; cross-tenant access uses `Response::denyAsNotFound()`.
 - Never pass `$request->all()` anywhere; use `$request->validated()` or typed accessors.
 - Bind interfaces in a service provider; inject through constructors.
@@ -46,6 +46,6 @@ $account->balance = (string) $balance;
 
 ## Errors
 
-- Throw domain exceptions (`app/Exceptions/...`) instead of returning error arrays.
-- The API error format is rendered centrally in `bootstrap/app.php`; do not build error JSON
+- Throw domain exceptions (`src/app/Exceptions/...`) instead of returning error arrays.
+- The API error format is rendered centrally in `src/bootstrap/app.php`; do not build error JSON
   in controllers. Error codes come from the `ApiErrorCode` enum.

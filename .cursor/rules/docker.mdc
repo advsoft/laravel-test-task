@@ -1,6 +1,6 @@
 ---
 description: Docker and compose conventions for the Trade Ledger stack
-globs: compose.yaml,docker/**,.env.example,.dockerignore
+globs: compose.yaml,docker/**,src/.env.example,.dockerignore
 alwaysApply: false
 ---
 
@@ -15,10 +15,10 @@ alwaysApply: false
 - Use `depends_on` with `condition: service_healthy`; every stateful service has a healthcheck.
 - Do not set `container_name` on scaled services (`consumer` runs with `deploy.replicas: 2`).
 - Kafka topics are created by the `kafka-init` service; `auto.create.topics.enable=false`.
-  Topic names must match `config/trade_ledger.php`.
+  Topic names must match `src/config/trade_ledger.php`.
 - Shell scripts must use LF line endings (enforced by `.gitattributes`); start them with
   `#!/usr/bin/env sh` and `set -eu`.
-- No secrets in images or in git. Defaults live in `.env.example` and are for local use only.
+- No secrets in images or in git. Defaults live in `src/.env.example` and are for local use only.
 - Pin image major versions (for example `postgres:17-alpine`), never `latest`.
-- Add a new service: update `compose.yaml`, `.env.example`, `docs/ai/architecture.md` and the
+- Add a new service: update `compose.yaml`, `src/.env.example`, `docs/ai/architecture.md` and the
   README section on starting the stack.

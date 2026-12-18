@@ -1,6 +1,6 @@
 ---
 description: Testing conventions for Trade Ledger (PHPUnit on PostgreSQL)
-globs: tests/**
+globs: src/tests/**
 alwaysApply: false
 ---
 
