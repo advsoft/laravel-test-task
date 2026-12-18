@@ -1,0 +1,51 @@
+---
+description: PHP 8.5 and Laravel 13 coding conventions for Trade Ledger
+globs: **/*.php
+alwaysApply: false
+---
+
+# PHP and Laravel conventions
+
+- Every file starts with `declare(strict_types=1);`.
+- Type every parameter, return value and property. If the type is unclear, read the calling
+  code instead of falling back to `mixed`. Larastan level 8 must stay clean.
+- DTOs and value objects are `final readonly` classes with named constructors (`fromArray`).
+- Classes are `final` unless they are designed for extension.
+- Remove imports that are no longer used.
+
+## Layers
+
+- Controllers are thin: authorize, validate (Form Request), call one Action or Service,
+  return an API Resource. No queries or business logic in controllers.
+- Business logic lives in `app/Actions` (one public `handle` or `__invoke`) or `app/Ingestion`.
+- Authorization goes through Policies; cross-tenant access uses `Response::denyAsNotFound()`.
+- Never pass `$request->all()` anywhere; use `$request->validated()` or typed accessors.
+- Bind interfaces in a service provider; inject through constructors.
+
+## Money
+
+```php
+// BAD: float drift
+$balance = $account->balance + $event->profit;
+
+// GOOD: exact decimal arithmetic, stored back as a string
+$balance = new \BcMath\Number($account->balance)->add($event->profit);
+$account->balance = (string) $balance;
+```
+
+- Prefer doing arithmetic in SQL when updating balances:
+  `UPDATE trading_accounts SET balance = balance + ? WHERE id = ? RETURNING balance`.
+- Money columns use the `DecimalString` cast and API Resources return them as strings.
+
+## Database
+
+- Use the query builder or Eloquent with bindings. Never interpolate input into SQL.
+- PostgreSQL-specific features (`ON CONFLICT`, `FOR UPDATE`, partial indexes, triggers)
+  are fine; this project targets PostgreSQL only.
+- Avoid N+1: eager load or aggregate in SQL.
+
+## Errors
+
+- Throw domain exceptions (`app/Exceptions/...`) instead of returning error arrays.
+- The API error format is rendered centrally in `bootstrap/app.php`; do not build error JSON
+  in controllers. Error codes come from the `ApiErrorCode` enum.
