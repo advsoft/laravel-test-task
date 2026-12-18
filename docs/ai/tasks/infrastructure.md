@@ -15,8 +15,8 @@ Services and startup order: see `docs/ai/architecture.md`.
 
 ## Steps
 
-1. Repo hygiene: `.gitattributes` with `* text=auto eol=lf` (CRLF shell scripts break
-   containers on Windows checkouts), `.editorconfig`, `.gitignore`.
+1. Repo hygiene: `.gitattributes` with `* text=auto eol=lf` (shell scripts must stay LF inside
+   containers), `.editorconfig`, `.gitignore`.
 2. Scaffold Laravel 13 with a throwaway container:
    `docker run --rm -v ${PWD}:/app -w /app composer:2 create-project laravel/laravel src`,
    then move it into the repo root, keeping `docs/`, `task.md`, `JOURNEY.md`.
@@ -43,7 +43,7 @@ Services and startup order: see `docs/ai/architecture.md`.
    `BROADCAST_CONNECTION=null`, `QUEUE_CONNECTION=sync`.
 10. `src/config/trade_ledger.php`: topic names, both consumer group ids, retry attempts and base
     delay, all read from env with defaults.
-11. README: start, stop, reset (`docker compose down -v`), ports, Windows bind-mount note.
+11. README: start, stop, reset (`docker compose down -v`), ports.
 
 ## Acceptance checklist
 

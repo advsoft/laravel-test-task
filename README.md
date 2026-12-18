@@ -35,7 +35,3 @@ docker compose down -v
 docker compose exec app php artisan test
 docker compose exec app vendor/bin/phpstan analyse
 ```
-
-## Windows bind mounts
-
-The PHP services run as root (`user: "0:0"`) because a Windows bind mount is owned by root and the image user cannot write `storage` or `vendor`. php-fpm workers still run as the `app` user. Shell scripts in this repo use LF line endings; CRLF breaks them inside the containers.

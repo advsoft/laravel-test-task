@@ -4,7 +4,6 @@ set -eu
 cd /var/www/html
 
 mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
-chmod -R a+rwX storage bootstrap/cache
 
 if [ ! -f .env ]; then
     cp .env.example .env
