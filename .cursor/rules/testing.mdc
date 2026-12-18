@@ -1,0 +1,42 @@
+---
+description: Testing conventions for Trade Ledger (PHPUnit on PostgreSQL)
+globs: tests/**
+alwaysApply: false
+---
+
+# Testing conventions
+
+- Tests run with `docker compose exec app php artisan test` against the PostgreSQL database
+  `trade_ledger_test`. Never switch to SQLite: the code relies on `ON CONFLICT`, `FOR UPDATE`,
+  partial indexes and the append-only trigger on `ledger_entries`.
+- Use `RefreshDatabase` in feature tests and model factories for setup.
+- Name tests after behaviour: `test_duplicate_event_does_not_change_balance`.
+- Assert money as exact strings: `assertSame('150.2500', $account->fresh()->balance)`.
+  Never compare money with floats or `assertEquals` on numbers.
+
+## What to cover
+
+- Feature tests for every endpoint: happy path, validation error envelope, unauthenticated,
+  and another client's account (expect 404).
+- Ingestion: test `TradeEventProcessor` directly with payload fixtures; no live Kafka in tests.
+  Cover duplicates, close-before-open, `balance.adjusted`, unknown login and malformed payloads.
+- Use `Kafka::fake()` to assert what the retry and DLQ publishers send (topic, key, headers).
+- Use `Event::fake()` / `Event::assertDispatched(PositionUpdated::class)` for broadcasts.
+- Unit-test pure classes (payload DTO validation, `RetryPolicy` classification and backoff)
+  without touching the database.
+
+## Example
+
+```php
+public function test_replayed_close_event_credits_profit_once(): void
+{
+    $account = TradingAccount::factory()->create(['balance' => '100.0000']);
+    $event = TradeEventFixture::closed(login: $account->login, profit: '25.50');
+
+    $this->processor->process($event);
+    $this->processor->process($event);
+
+    $this->assertSame('125.5000', $account->fresh()->balance);
+    $this->assertDatabaseCount('ledger_entries', 1);
+}
+```

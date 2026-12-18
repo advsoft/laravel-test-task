@@ -1,0 +1,84 @@
+# Task 5: Frontend modernisation
+
+Brief: `task.md` section 5, Task 5. The legacy widget is Appendix A3. API and broadcast
+contracts: `docs/ai/trade-ledger-spec.md`, decisions D6, D8 and D10.
+
+Decision: a custom element, `<positions-table>`. The file is an ES module only so the
+page can load it with `<script type="module">`; that module registers the element.
+
+The host page is still jQuery. The element connects and disconnects itself: adding the
+tag fetches and subscribes, removing it closes the socket and stops the poll. The page
+does not call `mount` or remember a teardown.
+
+- Rejected: a plain ES module that exports `mount()`. Less code, but the jQuery page must
+  start it and must tear it down, and the table stays in the host DOM where `#positions`
+  selectors and styles still reach it.
+- Rejected: React for this widget. Fine for a new page, and the brief allows it. Here it
+  would put a second runtime inside the jQuery portal. A later React tree can still mount
+  inside `<positions-table>`; the page keeps the tag. See D10.
+
+## Component
+
+- `resources/js/positions-table.js`: `class PositionsTable extends HTMLElement`, registered
+  with `customElements.define('positions-table', PositionsTable)`. Shadow DOM. `connectedCallback`
+  loads and subscribes; `disconnectedCallback` closes the channel and clears the poll timer.
+  Built by Vite and loaded with `<script type="module">`.
+- Attributes: `account-id` (internal `trading_accounts.id`, as in Task 1), `token`
+  (Sanctum bearer), `api-base` (default `/api`). The host page passes these. The legacy
+  widget sent an MT5 login; this one does not.
+- Columns, in the legacy order: symbol, volume, open price, comment, profit. Open
+  positions only, which is what `GET /api/accounts/{id}/positions` returns. Follow
+  pagination until the last page.
+- Initial load is always that GET, with `Authorization: Bearer` and `Accept: application/json`.
+- Render every cell with `textContent`. No `innerHTML`, `insertAdjacentHTML`, or string
+  concatenation of API data into markup. A negative profit is a string that starts with
+  `-`; do not compare it with `<` (that casts to float, which is what the jQuery widget did).
+  Colour is a class on the cell.
+- Demo host: `GET /positions`, a Blade page with a login form (`POST /api/login` using the
+  seeded user) that sets the element attributes. The page is the host; the element is the
+  widget.
+
+## Live updates
+
+- Add a `reverb` service to `compose.yaml`: same app image, `php artisan reverb:start`,
+  host port `8082` (8080 is nginx, 8081 is kafka-ui). Set `BROADCAST_CONNECTION=reverb`.
+  Update `.env.example`, `docs/ai/architecture.md`, and the README when the service is added.
+- `Broadcast::routes(['middleware' => ['auth:sanctum']])`. `routes/channels.php` allows
+  `accounts.{id}` only when the token's user owns that account (`TradingAccountPolicy`).
+- Browser: `laravel-echo` and `pusher-js` against Reverb. Private channel `accounts.{accountId}`,
+  event `position.updated` (`broadcastAs` is set in Task 2).
+- On `position.updated`: insert or replace the row from the payload. If the payload status
+  is closed, remove the row. The positions endpoint lists open positions only.
+- Polling fallback: on socket disconnect, refetch every 5 seconds. On reconnect, stop the
+  timer. The legacy 1 second poll stays the degraded path's idea, not its interval.
+  Record the 5 second choice in `JOURNEY.md`.
+
+## `docs/frontend-migration.md` (one page at most)
+
+- Replace one widget at a time on the live page. The custom element sits beside the jQuery
+  table and reads the new API; the old `positions.php` stays until that page is cut over.
+  The tag is the simple part. The caller still changes from `positions.php?login=` to a
+  Sanctum token and the internal account id.
+- A per-page switch, not a rewrite of the portal. The jQuery pages keep working. The
+  widget does not reuse their CSS: the shadow DOM blocks it, on purpose, while both
+  tables are on the page.
+- `textContent` keeps `comment` as text. The shadow DOM keeps the widget's markup out of
+  the portal's selectors.
+- The same tag can later host a React tree. Replacing the tag with a React root would be
+  a page edit.
+- What would wait for a later slice: the rest of the portal, a shared design system,
+  shared session state across widgets, removing jQuery. A custom element per widget is
+  not assumed to stay the right split once those exist.
+
+## Acceptance checklist
+
+- [ ] Owner can subscribe to `accounts.{id}`; another user gets 403 on `/broadcasting/auth` (test).
+- [ ] `positions-table.js` contains no `innerHTML` or `insertAdjacentHTML`.
+- [ ] Manual: log in on `/positions`, open positions render. A simulated trade updates the
+      row without a reload. A `comment` of `<img src=x onerror=alert(1)>` shows as text.
+- [ ] Manual: stop the `reverb` service, the table keeps updating by polling; start it
+      again, polling stops.
+- [ ] `docs/frontend-migration.md` is one page or less.
+- [ ] README says how to open the widget and which port Reverb uses.
+- [ ] JOURNEY: custom element, and why a plain module and React were rejected; token
+      attribute; 5 second poll.

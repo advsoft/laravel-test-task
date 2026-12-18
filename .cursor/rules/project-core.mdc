@@ -1,0 +1,45 @@
+---
+description: Trade Ledger project overview, golden rules and canonical commands
+alwaysApply: true
+---
+
+# Trade Ledger: project core
+
+Laravel 13 / PHP 8.5 service that ingests MT5 trade events from Kafka, keeps balances
+correct under concurrency and serves them through a Sanctum-protected REST API.
+The brief is `task.md`. Read the relevant doc before starting a task:
+
+- `docs/ai/tech-requirements.md`: stack, non-functional requirements, definition of done
+- `docs/ai/trade-ledger-spec.md`: domain, event schema, state machine, invariants, API contracts
+- `docs/ai/architecture.md`: components, directory layout, key decisions and rejected alternatives
+- `docs/ai/tasks/*.md`: per-task plans with acceptance checklists (tick items as they are done)
+
+## Golden rules
+
+- Money, prices and volumes are never floats: `NUMERIC` in PostgreSQL, strings in JSON and
+  Kafka payloads, `BcMath\Number` in PHP. Never cast them with `(float)`, `floatval` or `+ 0`.
+- No magic strings: use enums in `app/Enums` and config keys in `config/trade_ledger.php`
+  (topics, consumer groups, retry settings).
+- The `comment` field and every Kafka payload are untrusted input.
+- `ledger_entries` is append-only. Never update or delete rows; correct with a new entry.
+- Every balance change happens in one DB transaction, with the account row locked
+  (`lockForUpdate`), together with its ledger entry.
+- When something is renamed or moved, update every reference, including the docs.
+
+## Commands (always run inside containers)
+
+```bash
+docker compose up -d                                   # whole stack
+docker compose exec app php artisan test               # tests (PostgreSQL test DB)
+docker compose exec app vendor/bin/phpstan analyse     # Larastan
+docker compose exec app php artisan trades:simulate --count=500
+docker compose exec app php artisan ledger:verify
+```
+
+## Workflow
+
+- Small, focused commits with imperative messages ("Add trade event inbox table").
+  One feature branch per task, merged into `main` through a PR.
+- After each task: update `JOURNEY.md` (timeline, decisions, problems, assumptions, AI usage)
+  and `README.md` if commands or credentials changed.
+- If the brief is unclear, make a sensible assumption and record it in `JOURNEY.md`.

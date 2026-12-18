@@ -1,0 +1,206 @@
+# Trade Ledger: architecture and decisions
+
+## Components
+
+```mermaid
+flowchart LR
+  Sim["trades:simulate"] -->|"key=login"| Topic["mt5.trade-events (6 partitions)"]
+  Topic --> C1[consumer_1]
+  Topic --> C2[consumer_2]
+  C1 --> Proc[TradeEventProcessor]
+  C2 --> Proc
+  Proc -->|"transient"| Retry["mt5.trade-events.retry"]
+  Retry --> RC[retry consumer]
+  RC --> Proc
+  Proc -->|"tx + FOR UPDATE"| PG[(PostgreSQL)]
+  Proc -->|"poison or 5 failed attempts"| DLQ["mt5.trade-events.dlq"]
+  Proc -->|"afterCommit"| Q[(Redis queue)]
+  Q --> Worker[queue worker] --> Bcast[PositionUpdated broadcast]
+  Client --> Nginx[nginx] --> FPM[php-fpm app] --> PG
+```
+
+## Docker services
+
+| Service | Image | Role |
+| --- | --- | --- |
+| `init` | app image | one-shot: `.env`, `composer install`, app key, `migrate`, `db:seed` |
+| `app` | app image | php-fpm serving the API |
+| `web` | `nginx:alpine` | HTTP on `localhost:8080`, proxies PHP to `app:9000` |
+| `consumer` | app image | `php artisan trades:consume`, `deploy.replicas: 2` |
+| `retry` | app image | `php artisan trades:retry`, one replica, same processor |
+| `queue` | app image | `php artisan queue:work redis` (broadcasts) |
+| `postgres` | `postgres:17-alpine` | primary DB plus `trade_ledger_test`, tuned config |
+| `redis` | `redis:8-alpine` | quote cache, broadcast queue, quote-fill lock |
+| `kafka` | `apache/kafka:4.x` | one Apache Kafka broker, `kafka:9092` internal, `localhost:29092` host |
+| `kafka-init` | `apache/kafka:4.x` | one-shot: creates `mt5.trade-events` (6 partitions), `mt5.trade-events.retry` (6) and the DLQ |
+| `kafka-ui` | `kafbat/kafka-ui` | `localhost:8081`, topics, DLQ messages, consumer lag |
+
+Startup order: `postgres`, `redis`, `kafka` healthy, then `kafka-init` and `init` complete,
+then `app`, `web`, `consumer`, `retry`, `queue`. Task 5 adds a `reverb` service
+(`php artisan reverb:start`, host port `8082`). Until that task, `BROADCAST_CONNECTION=log`.
+
+## Directory layout (application code)
+
+```
+app/
+  Actions/            GetAccountSummaryAction, ...
+  Casts/              DecimalString
+  Console/Commands/   ConsumeTradeEvents, ConsumeTradeRetries, SimulateTrades, VerifyLedger, SeedPositionHistory, ExplainSummary
+  Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason
+  Events/             PositionUpdated
+  Exceptions/         MalformedEventException, UnknownAccountException, PricingUnavailableException, ...
+  Pricing/            PricingClient, SoapPricingClient, CachedPricingClient, Quote
+  Http/Controllers/Api/
+  Http/Requests/      LoginRequest, ListPositionsRequest, SummaryRequest
+  Http/Resources/     TradingAccountResource, PositionResource, SymbolSummaryResource
+  Ingestion/          TradeEventPayload, TradeEventProcessor, RetryPolicy, RetryPublisher, DeadLetterPublisher, KafkaHeaders
+  Models/             User, TradingAccount, Position, LedgerEntry, EventInbox
+  Policies/           TradingAccountPolicy
+config/trade_ledger.php   topics, consumer groups, retry settings, pricing cache
+docker/                   php, nginx, postgres
+resources/js/positions-table.js   Task 5 web component
+```
+
+## Key decisions
+
+### D1. Concurrency: DB transaction plus row lock, not a Redis lock
+
+Each event is applied in one transaction: insert into `events_inbox`, lock the
+account with `SELECT ... FOR UPDATE`, change the position, and, only when a ledger row
+was actually inserted, update the balance with `balance = balance + ?`. Then commit.
+
+- The lock lives next to the data and is released exactly at commit or rollback.
+- A Redis lock has a lease that can expire during a GC pause or a slow query, after which two
+  writers proceed; it also adds a second system that must agree with the DB.
+- Kafka key partitioning already routes one login to one consumer; the row lock covers
+  rebalances, redeliveries and other writers (for example future API withdrawals).
+- Rejected: optimistic locking with a version column (retry storms on hot accounts),
+  `SERIALIZABLE` isolation (more aborts, harder to reason about).
+
+### D2. Idempotency: inbox table, with domain constraints as a backstop
+
+Primary guard is `events_inbox`, created in Task 2 (not with the domain tables). In the
+same transaction as the business writes: `INSERT INTO events_inbox (event_id, payload_sha256, ...)
+ON CONFLICT DO NOTHING`. Zero affected rows means this `event_id` was already processed:
+if the stored hash differs, log a warning (the bridge reused an id); either way, commit
+no business writes. The inbox row and the effect commit together, so at-least-once Kafka
+delivery has an exactly-once effect. A dead-lettered event never inserts a row, because
+that transaction does not commit, so a DLQ replay can still be applied.
+
+The domain constraints are the backstop. They already exist for the ledger invariants, and
+the processor uses them so a skipped inbox check, or two different `event_id`s for the same
+close, still cannot double-credit:
+
+- `ledger_entries.event_id` is unique. Insert the ledger row with `ON CONFLICT DO NOTHING`
+  and change the balance only when that insert writes a row.
+- `positions (trading_account_id, position_id)` is unique.
+- A close sets `close_event_id` only while it is null, and credits profit only when that
+  write actually closes the position.
+- An open fills `open_price`, `opened_at` and `open_event_id` only while they are null,
+  and never changes the balance.
+
+Rejected: deduplicating with a Redis `SET NX` (it cannot commit with Postgres). Rejected:
+Kafka exactly-once transactions (they do not cover the database writes, and a bridge
+re-send is a new message). Rejected: storing the consumed offset instead of `event_id`
+(a re-send arrives at a new offset). Rejected: domain constraints alone (each event type
+grows its own idempotency logic, and a duplicate open has no ledger row to collide on).
+Rows are kept for this test; in production, prune past Kafka retention plus a margin for
+how long the bridge may keep re-sending.
+
+### D3. Ordering: commutative merge per position
+
+A `position.closed` that arrives first creates the position as closed and credits the
+profit immediately (the close event carries the realised profit). A later
+`position.opened` only fills `open_price` and `opened_at`. See the state machine in
+`trade-ledger-spec.md`.
+
+- Rejected: parking early closes in a pending table (delays the balance and needs a sweeper).
+- Rejected: pausing the partition until the open arrives (can block it forever).
+
+### D4. Retries: one retry topic, applied by its own consumer
+
+A transient error (SQLSTATE `08*` connection, `40P01` deadlock, `40001` serialization,
+`55P03` lock timeout, Redis connection errors) is not retried in the ingest loop. The main
+consumer publishes the same key and body to `mt5.trade-events.retry` and commits only after
+that publish succeeds. Headers (`KafkaHeaders`): `x-attempts` (failures so far), `x-retry-at`
+(ISO-8601 UTC), plus the original topic, partition, offset and correlation id. The next
+delay doubles from 200 ms (200, 400, 800, 1.6 s, ±20% jitter). The fifth failed attempt is
+published to the DLQ with `retries_exhausted`.
+
+`trades:retry` is one replica of the same image and runs `TradeEventProcessor`. A message
+whose `x-retry-at` is still in the future is published back to the tail of the retry topic
+and the offset is committed, so the loop never sleeps. A due message is applied. Another
+transient failure publishes the next attempt; success commits and finishes. The inbox and
+the account row lock make this second apply safe.
+
+The live partitions see each event once, so an outage cannot pile copies in front of new
+trades, and `mt5.trade-events` lag still means "not yet attempted." Recovery load sits on a
+consumer that can be scaled on its own.
+
+- Rejected: sleeping in the main consume loop (blocks every partition that instance owns).
+- Rejected: a router that puts the message back on `mt5.trade-events` (retries sit in front
+  of new events, and the topic fills with up to five copies).
+- Rejected: one topic per delay (five consumers; republishing a not-yet-due message to the
+  tail is enough).
+
+### D5. Poison messages and offsets
+
+Malformed JSON, schema violations, float-typed amounts and unknown logins are dead-lettered
+immediately with headers `x-dlq-reason` (`DlqReason` enum), `x-error-class`, `x-attempts`,
+`x-original-topic`, `x-original-partition`, `x-original-offset`, `x-correlation-id`.
+They never enter the retry topic. Offsets are committed manually only after the message is
+applied, published to the retry topic, or dead-lettered.
+
+### D6. Broadcasting after commit
+
+`PositionUpdated` implements `ShouldBroadcast` and `ShouldDispatchAfterCommit`, so clients are
+never told about data that was rolled back, and the consumer is not slowed by the socket.
+The browser client, Reverb, and the polling fallback are Task 5.
+
+### D7. Summary performance: partial covering index
+
+```sql
+CREATE INDEX positions_closed_summary_idx ON positions (trading_account_id, closed_at)
+  INCLUDE (symbol, volume, profit) WHERE status = 'closed';
+```
+
+Gives an Index Only Scan for the summary query. Added in its own migration so the "before"
+plan can be reproduced with `migrate:rollback --step=1`. Alternatives (BRIN, partitioning,
+daily rollups) are discussed in `docs/performance.md`.
+
+### D8. Cross-tenant access returns 404
+
+`TradingAccountPolicy` uses `Response::denyAsNotFound()` so account ids cannot be enumerated.
+
+### D9. Quote cache: Redis TTL plus a per-symbol lock
+
+`GetQuotes` results are cached per symbol for 5 seconds. A miss takes
+`Cache::lock` for that symbol, re-reads the cache, and only then calls SOAP. Waiters
+block on the lock instead of calling the legacy service. The lock is a short lease around
+a cache fill. It is not the balance lock from D1: the worst outcome of an expired lease is
+a second SOAP call, not a double credit. If the lock cannot be acquired, or Redis is down,
+throw `PricingUnavailableException` rather than calling SOAP anyway.
+
+### D10. Positions widget: a custom element
+
+`<positions-table>` is a custom element with a shadow DOM, loaded as one ES module.
+Connecting the tag fetches and subscribes; removing it closes the socket and stops the
+poll. The jQuery page only places the tag.
+
+Placing the tag is the easy piece of replacing this widget. The old page stays up, one
+tag takes the place of one table, and no second framework is added. The hard piece is
+unchanged: the widget still needs a Sanctum token and the internal account id instead
+of `positions.php?login=`. The shadow DOM keeps the old `#positions` styles and
+scripts off the new table while both are on the page. The cost is that the portal's CSS
+does not apply inside the element, so the widget carries its own styles until a design
+system exists. `textContent` keeps `comment` as text; the shadow tree does not.
+
+The stable boundary is the tag and its attributes, plus the REST payload and
+`position.updated`. A later React tree can mount inside the same element without
+changing the jQuery page. Replacing the tag itself with a React root is a page edit.
+Once many widgets must share session state or one design system, a custom element per
+widget stops being the obvious choice. That is a later decision.
+
+- Rejected: a plain module with `mount()` (the host must start and stop it, and the
+  table shares the page DOM).
+- Rejected: React now (a second runtime inside the jQuery portal).
