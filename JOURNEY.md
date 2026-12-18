@@ -8,4 +8,4 @@ Wrote `docs/ai/` (requirements, spec, architecture, task plans) and pointed `.cu
 
 # Project & Infrastructure stub
 
-Laravel lives in `src/`. `trades:consume` and `trades:retry` only join their groups until Task 2. Postgres for pgAdmin is `127.0.0.1:54320` because this machine already uses 5432–5434; containers use `postgres:5432`. Kafka is not published; Kafka UI is on port 8081. On Windows the PHP services run as root so the bind mount is writable; php-fpm workers run as `app`.
+Laravel lives in `src/`. `trades:consume` and `trades:retry` only join their groups until Task 2. Postgres for pgAdmin is `127.0.0.1:54320` because this machine already uses 5432–5434; containers use `postgres:5432`. Kafka is not published; Kafka UI is on port 8081. PHP services run as the image `app` user (uid 1000) so bind mounts stay writable on Linux/WSL.

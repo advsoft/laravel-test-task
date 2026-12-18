@@ -3,7 +3,6 @@ x-app: &app
     context: .
     dockerfile: docker/php/Dockerfile
   image: trade-ledger-app
-  user: "0:0"
   working_dir: /var/www/html
   volumes:
     - ./src:/var/www/html
