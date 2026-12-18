@@ -19,7 +19,7 @@ does not call `mount` or remember a teardown.
 
 ## Component
 
-- `resources/js/positions-table.js`: `class PositionsTable extends HTMLElement`, registered
+- `src/resources/js/positions-table.js`: `class PositionsTable extends HTMLElement`, registered
   with `customElements.define('positions-table', PositionsTable)`. Shadow DOM. `connectedCallback`
   loads and subscribes; `disconnectedCallback` closes the channel and clears the poll timer.
   Built by Vite and loaded with `<script type="module">`.
@@ -42,7 +42,7 @@ does not call `mount` or remember a teardown.
 
 - Add a `reverb` service to `compose.yaml`: same app image, `php artisan reverb:start`,
   host port `8082` (8080 is nginx, 8081 is kafka-ui). Set `BROADCAST_CONNECTION=reverb`.
-  Update `.env.example`, `docs/ai/architecture.md`, and the README when the service is added.
+  Update `src/.env.example`, `docs/ai/architecture.md`, and the README when the service is added.
 - `Broadcast::routes(['middleware' => ['auth:sanctum']])`. `routes/channels.php` allows
   `accounts.{id}` only when the token's user owns that account (`TradingAccountPolicy`).
 - Browser: `laravel-echo` and `pusher-js` against Reverb. Private channel `accounts.{accountId}`,

@@ -7,7 +7,7 @@ There is no live pricing endpoint. The request shape is not in the brief: assume
 `GetQuotes` element containing one `Symbol` child per requested symbol, in the same
 `urn:legacy-pricing:v1` namespace as the response. Record that in `JOURNEY.md`.
 
-## Components (`app/Pricing/`)
+## Components (`src/app/Pricing/`)
 
 - `Quote` (`final readonly`): `symbol`, `bid`, `ask` as decimal strings, `quotedAt` as
   `DateTimeImmutable`. `fromXml` reads text nodes. Never cast bid or ask with `(float)`.
@@ -27,7 +27,7 @@ There is no live pricing endpoint. The request shape is not in the brief: assume
     only for symbols that are still missing, in one request. Waiters block on the lock.
   - If the lock cannot be acquired within `pricing.lock_seconds`, or Redis is unavailable,
     throw `PricingUnavailableException`. Do not call SOAP on that path.
-- Settings live in `config/trade_ledger.php` under `pricing`: `endpoint`, `timeout_seconds`
+- Settings live in `src/config/trade_ledger.php` under `pricing`: `endpoint`, `timeout_seconds`
   (2), `cache_ttl_seconds` (5), `lock_seconds` (2). Env overrides with those defaults.
 - Fixtures: `tests/Fixtures/pricing/get-quotes-success.xml` and `get-quotes-fault.xml`,
   copied from Appendix A2.

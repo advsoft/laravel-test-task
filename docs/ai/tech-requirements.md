@@ -30,7 +30,7 @@ and `mateusjunges/laravel-kafka` must support Laravel 13.
 - **Exact money:** money and prices are `NUMERIC` in the database and strings in JSON and
   Kafka payloads; never floats. In PHP use `BcMath\Number` or SQL arithmetic.
 - **Security:** clients only ever see their own accounts; all input is validated; the
-  `comment` field is untrusted; no secrets committed (`.env.example` only).
+  `comment` field is untrusted; no secrets committed (`src/.env.example` only).
 - **Reliability:** event ingestion is idempotent (`events_inbox` in the same transaction,
   with the domain unique keys as a backstop), correct with at least two concurrent
   consumers, tolerant of out-of-order events. Transient failures are handed to

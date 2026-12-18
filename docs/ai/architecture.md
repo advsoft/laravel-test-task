@@ -29,36 +29,46 @@ flowchart LR
 | `consumer` | app image | `php artisan trades:consume`, `deploy.replicas: 2` |
 | `retry` | app image | `php artisan trades:retry`, one replica, same processor |
 | `queue` | app image | `php artisan queue:work redis` (broadcasts) |
-| `postgres` | `postgres:17-alpine` | primary DB plus `trade_ledger_test`, tuned config |
+| `postgres` | `postgres:17-alpine` | primary DB plus `trade_ledger_test`, tuned config. Host port `54320` is published on purpose for local development. This machine already uses `5432` |
 | `redis` | `redis:8-alpine` | quote cache, broadcast queue, quote-fill lock |
-| `kafka` | `apache/kafka:4.x` | one Apache Kafka broker, `kafka:9092` internal, `localhost:29092` host |
-| `kafka-init` | `apache/kafka:4.x` | one-shot: creates `mt5.trade-events` (6 partitions), `mt5.trade-events.retry` (6) and the DLQ |
+| `kafka` | `apache/kafka:4.1.1` | one Apache Kafka broker, `kafka:9092` on the Compose network, not published to the host |
+| `kafka-init` | `apache/kafka:4.1.1` | one-shot: creates `mt5.trade-events` (6 partitions), `mt5.trade-events.retry` (6) and the DLQ (3) |
 | `kafka-ui` | `kafbat/kafka-ui` | `localhost:8081`, topics, DLQ messages, consumer lag |
 
 Startup order: `postgres`, `redis`, `kafka` healthy, then `kafka-init` and `init` complete,
 then `app`, `web`, `consumer`, `retry`, `queue`. Task 5 adds a `reverb` service
 (`php artisan reverb:start`, host port `8082`). Until that task, `BROADCAST_CONNECTION=log`.
 
-## Directory layout (application code)
+`mt5.trade-events` has 6 partitions. The stack starts with 2 ingest consumers, so each
+owns 3. The same group can grow to 6 consumers, one partition each. A 7th member sits
+idle, because a partition is assigned to only one consumer in the group. The retry topic
+has the same 6 partitions, so a login key lands on the same partition number, and that
+group can also grow to 6. The DLQ has 3 partitions. Nothing in the app consumes it, so it
+does not need the ingest split. One partition would put every dead letter in a single log.
+
+## Directory layout
+
+The Laravel application lives in `src/`. Compose, `docker/`, `docs/`, and the brief stay at the repo root.
 
 ```
-app/
-  Actions/            GetAccountSummaryAction, ...
-  Casts/              DecimalString
-  Console/Commands/   ConsumeTradeEvents, ConsumeTradeRetries, SimulateTrades, VerifyLedger, SeedPositionHistory, ExplainSummary
-  Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason
-  Events/             PositionUpdated
-  Exceptions/         MalformedEventException, UnknownAccountException, PricingUnavailableException, ...
-  Pricing/            PricingClient, SoapPricingClient, CachedPricingClient, Quote
-  Http/Controllers/Api/
-  Http/Requests/      LoginRequest, ListPositionsRequest, SummaryRequest
-  Http/Resources/     TradingAccountResource, PositionResource, SymbolSummaryResource
-  Ingestion/          TradeEventPayload, TradeEventProcessor, RetryPolicy, RetryPublisher, DeadLetterPublisher, KafkaHeaders
-  Models/             User, TradingAccount, Position, LedgerEntry, EventInbox
-  Policies/           TradingAccountPolicy
-config/trade_ledger.php   topics, consumer groups, retry settings, pricing cache
+src/
+  app/
+    Actions/            GetAccountSummaryAction, ...
+    Casts/              DecimalString
+    Console/Commands/   ConsumeTradeEvents, ConsumeTradeRetries, SimulateTrades, VerifyLedger, SeedPositionHistory, ExplainSummary
+    Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason
+    Events/             PositionUpdated
+    Exceptions/         MalformedEventException, UnknownAccountException, PricingUnavailableException, ...
+    Pricing/            PricingClient, SoapPricingClient, CachedPricingClient, Quote
+    Http/Controllers/Api/
+    Http/Requests/      LoginRequest, ListPositionsRequest, SummaryRequest
+    Http/Resources/     TradingAccountResource, PositionResource, SymbolSummaryResource
+    Ingestion/          TradeEventPayload, TradeEventProcessor, RetryPolicy, RetryPublisher, DeadLetterPublisher, KafkaHeaders
+    Models/             User, TradingAccount, Position, LedgerEntry, EventInbox
+    Policies/           TradingAccountPolicy
+  config/trade_ledger.php   topics, consumer groups, retry settings, pricing cache
+  resources/js/positions-table.js   Task 5 web component
 docker/                   php, nginx, postgres
-resources/js/positions-table.js   Task 5 web component
 ```
 
 ## Key decisions

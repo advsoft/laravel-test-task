@@ -18,7 +18,7 @@ The brief is `task.md`. Read the relevant doc before starting a task:
 
 - Money, prices and volumes are never floats: `NUMERIC` in PostgreSQL, strings in JSON and
   Kafka payloads, `BcMath\Number` in PHP. Never cast them with `(float)`, `floatval` or `+ 0`.
-- No magic strings: use enums in `app/Enums` and config keys in `config/trade_ledger.php`
+- No magic strings: use enums in `src/app/Enums` and config keys in `src/config/trade_ledger.php`
   (topics, consumer groups, retry settings).
 - The `comment` field and every Kafka payload are untrusted input.
 - `ledger_entries` is append-only. Never update or delete rows; correct with a new entry.
