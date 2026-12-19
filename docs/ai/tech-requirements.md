@@ -14,6 +14,7 @@ This file restates the hard requirements and adds the project decisions taken on
 | Messaging | Kafka or Redpanda | official Apache Kafka (`apache/kafka:4.x`), one broker, plus `kafbat/kafka-ui` |
 | Kafka client | any maintained PHP client | `mateusjunges/laravel-kafka` |
 | Auth | Laravel Sanctum | Sanctum personal access tokens |
+| API docs | not specified | `dedoc/scramble`; OpenAPI in `docs/openapi.json` |
 | Static analysis | stretch goal | Larastan level 8 |
 | WebSockets (Task 5) | Laravel Reverb or similar | Reverb, added in Task 5; until then `BROADCAST_CONNECTION=log` |
 | Positions widget (Task 5) | vanilla JS (module or web component); React if explained | custom element `<positions-table>` |

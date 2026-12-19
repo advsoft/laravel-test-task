@@ -17,4 +17,10 @@ return [
         'max_attempts' => (int) env('TRADE_LEDGER_RETRY_MAX_ATTEMPTS', 5),
         'base_delay_ms' => (int) env('TRADE_LEDGER_RETRY_BASE_DELAY_MS', 200),
     ],
+
+    'api' => [
+        'login_attempts_per_minute' => (int) env('TRADE_LEDGER_LOGIN_ATTEMPTS_PER_MINUTE', 5),
+        'positions_per_page' => 50,
+        'positions_max_per_page' => 100,
+    ],
 ];

@@ -121,7 +121,7 @@ Money and prices are always strings.
 
 | Method and path | Description |
 | --- | --- |
-| `POST /api/login` | body `{email, password, device_name?}` returns `{token, token_type: "Bearer"}`; throttled to 5 per minute |
+| `POST /api/login` | body `{email, password}` returns `{token, token_type: "Bearer"}`; throttled to 5 per minute |
 | `GET /api/accounts/{account}` | account details and current balance |
 | `GET /api/accounts/{account}/positions?symbol=&page=&per_page=` | open positions, optional exact symbol filter, paginated (`per_page` 1-100, default 50) |
 | `GET /api/accounts/{account}/summary?from=&to=` | per-symbol trade count, total volume and realised profit of closed positions in `[from, to)` |
@@ -169,4 +169,6 @@ Example summary response:
 | 404 | `not_found` | unknown resource **or another client's account** (no enumeration) |
 | 422 | `validation_failed` | Form Request validation; `details` holds field errors |
 | 429 | `too_many_requests` | throttled |
+| 403 | `forbidden` | authenticated but not allowed, when the response is not hidden as 404 |
+| 405 | `method_not_allowed` | HTTP method not registered for the path |
 | 500 | `server_error` | anything unexpected; no stack trace outside debug mode |
