@@ -146,6 +146,57 @@ final class TradeLedgerConfig
         return $wait;
     }
 
+    public function positionsWidgetPerPage(): int
+    {
+        $perPage = $this->positiveInt('frontend.positions_widget_per_page');
+        $maxPerPage = $this->positionsMaxPerPage();
+
+        if ($perPage > $maxPerPage) {
+            throw new RuntimeException(
+                'Config [trade_ledger.frontend.positions_widget_per_page] must not exceed the positions API maximum.',
+            );
+        }
+
+        return $perPage;
+    }
+
+    public function positionsPollIntervalMs(): int
+    {
+        return $this->positiveInt('frontend.positions_poll_interval_ms');
+    }
+
+    public function reverbPublicHost(): string
+    {
+        return $this->nonEmptyString('frontend.reverb_public_host');
+    }
+
+    public function reverbPublicPort(): int
+    {
+        return $this->positiveInt('frontend.reverb_public_port');
+    }
+
+    public function reverbPublicScheme(): string
+    {
+        $scheme = $this->nonEmptyString('frontend.reverb_public_scheme');
+
+        if ($scheme !== 'http' && $scheme !== 'https') {
+            throw new RuntimeException('Config [trade_ledger.frontend.reverb_public_scheme] must be http or https.');
+        }
+
+        return $scheme;
+    }
+
+    public function reverbAppKey(): string
+    {
+        $key = config('reverb.apps.apps.0.key');
+
+        if (! is_string($key) || $key === '') {
+            throw new RuntimeException('Config [reverb.apps.apps.0.key] must be a non-empty string.');
+        }
+
+        return $key;
+    }
+
     private function positiveInt(string $key): int
     {
         $value = config('trade_ledger.'.$key);

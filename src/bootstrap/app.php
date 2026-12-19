@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         then: function (): void {
             if (env('APP_ENV') === 'local') {
                 require __DIR__.'/../routes/fake-legacy-pricing.php';
+                require __DIR__.'/../routes/portal.php';
             }
         },
     )

@@ -15,20 +15,23 @@ flowchart LR
   Proc -->|"tx + FOR UPDATE"| PG[(PostgreSQL)]
   Proc -->|"poison or 5 failed attempts"| DLQ["mt5.trade-events.dlq"]
   Proc -->|"afterCommit"| Q[(Redis queue)]
-  Q --> Worker[queue worker] --> Bcast[PositionUpdated broadcast]
+  Q --> Worker[queue worker] --> Reverb[Reverb]
+  Reverb --> Browser[positions-table]
   Client --> Nginx[nginx] --> FPM[php-fpm app] --> PG
+  Browser -->|"Bearer token"| FPM
 ```
 
 ## Docker services
 
 | Service | Image | Role |
 | --- | --- | --- |
-| `init` | app image | one-shot: `.env`, `composer install`, app key, `migrate`, `db:seed` |
+| `init` | app image | one-shot: `.env`, `composer install`, app key, Reverb keys, `migrate`, `db:seed` |
 | `app` | app image | php-fpm serving the API |
 | `web` | `nginx:alpine` | HTTP on `localhost:8080`, proxies PHP to `app:9000` |
 | `consumer` | app image | `php artisan trades:consume`, `deploy.replicas: 2` |
 | `retry` | app image | `php artisan trades:retry`, one replica, same processor |
 | `queue` | app image | `php artisan queue:work redis` (broadcasts) |
+| `reverb` | app image | `php artisan reverb:start`, host port `8082` |
 | `postgres` | `postgres:17-alpine` | primary DB plus `trade_ledger_test`, tuned config. Host port `54320` is published on purpose for local development. This machine already uses `5432` |
 | `redis` | `redis:8-alpine` | quote cache, broadcast queue, quote-fill lock |
 | `kafka` | `apache/kafka:4.1.1` | one Apache Kafka broker, `kafka:9092` on the Compose network, not published to the host. Broker logs persist on the `kafkadata` volume |
@@ -36,8 +39,8 @@ flowchart LR
 | `kafka-ui` | `kafbat/kafka-ui` | `localhost:8081`, topics, DLQ messages, consumer lag |
 
 Startup order: `postgres`, `redis`, `kafka` healthy, then `kafka-init` and `init` complete,
-then `app`, `web`, `consumer`, `retry`, `queue`. Task 5 adds a `reverb` service
-(`php artisan reverb:start`, host port `8082`). Until that task, `BROADCAST_CONNECTION=log`.
+then `app`, `web`, `consumer`, `retry`, `reverb`, `queue`. PHP publishes to Reverb at
+`reverb:8080`. The browser connects to `localhost:8082`.
 
 `mt5.trade-events` has 6 partitions. The stack starts with 2 ingest consumers, so each
 owns 3. The same group can grow to 6 consumers, one partition each. A 7th member sits
@@ -55,27 +58,27 @@ src/
   app/
     Actions/            GetAccountSummaryAction, SymbolSummary, ...
     Casts/              DecimalString
-    Console/Commands/   ConsumeTradeEvents, ConsumeTradeRetries, SimulateTrades, VerifyLedger, SeedPositionHistory, ExplainSummary, FetchQuotes
+    Console/Commands/   ConsumeTradeEvents, ConsumeTradeRetries, SimulateTrades, OpenDemoTrade, CloseDemoTrade, VerifyLedger, SeedPositionHistory, ExplainSummary, FetchQuotes
     Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason, ProcessingOutcome, PricingFailureReason, CachedQuoteState, QuoteSource
     Events/             PositionUpdated
     Exceptions/         ApiExceptionRenderer, LedgerEntryImmutableException, PoisonMessageException, MalformedEventException, UnknownAccountException, CurrencyMismatchException, PricingUnavailableException
     Support/            TradeLedgerConfig, ApiErrorOpenApi, NumericString, DecimalPattern
     Database/           QuotedEnumValues, PostgresConnector
     Pricing/            PricingClient, SoapPricingClient, CachedPricingClient, Quote, QuoteLookup, PricingXml, RequestedSymbols
-    Http/Controllers/   FakeLegacyPricingController
+    Http/Controllers/   FakeLegacyPricingController, PortalController
     Http/Controllers/Api/
     Http/Middleware/    EnsureLocalEnvironment
     Http/Requests/      LoginRequest, ListPositionsRequest, SummaryRequest
     Http/Resources/     TradingAccountResource, PositionResource, SymbolSummaryResource
     Ingestion/          TradeEventPayload, AppliesTradeEvents, TradeEventProcessor, RetryPolicy, PublishesRetries, RetryPublisher, DeadLetterPublisher, KafkaHeaders, RawBodyDeserializer, IngestMessageHandler, RetryMessageHandler, DatabaseCircuitBreaker
     Performance/        PositionHistorySeeder, HistorySymbols, HistorySymbol
-    Simulation/         TradeSimulator, SymbolCatalog, SymbolSpec
+    Simulation/         TradeSimulator, TradeEventPublisher, DemoTradeTarget, SymbolCatalog, SymbolSpec
     Models/             User, TradingAccount, Position, LedgerEntry, EventInbox
     Policies/           TradingAccountPolicy
-  config/trade_ledger.php   topics, consumer groups, retry settings, pricing cache
+  config/trade_ledger.php   topics, consumer groups, retry settings, pricing cache, widget
   config/scramble.php       OpenAPI title, local docs UI, bearer security
   resources/fixtures/pricing/   Appendix A2 SOAP fixtures
-  resources/js/positions-table.js   Task 5 web component
+  public/js/positions-table.js   Task 5 web component
 docker/                   php, nginx, postgres
 ```
 
@@ -199,7 +202,9 @@ applied, published to the retry topic, or dead-lettered.
 
 `PositionUpdated` implements `ShouldBroadcast` and `ShouldDispatchAfterCommit`, so clients are
 never told about data that was rolled back, and the consumer is not slowed by the socket.
-The browser client, Reverb, and the polling fallback are Task 5.
+The queue worker publishes to Reverb. `<positions-table>` subscribes to `private-accounts.{id}`
+with a Sanctum bearer token. If the socket drops, the widget polls
+`GET /api/accounts/{id}/positions` every 5 seconds until the socket is healthy again.
 
 ### D7. Summary performance: partial covering index
 
@@ -237,9 +242,13 @@ debugging and testing.
 
 ### D10. Positions widget: a custom element
 
-`<positions-table>` is a custom element with a shadow DOM, loaded as one ES module.
-Connecting the tag fetches and subscribes; removing it closes the socket and stops the
-poll. The jQuery page only places the tag.
+`<positions-table>` is a custom element with a shadow DOM, loaded as one ES module from
+`public/js/positions-table.js`. Connecting the tag fetches and subscribes; removing it
+closes the socket and stops the poll. The jQuery page only places the tag. The demo host
+is local-only `GET /portal`. The module talks to Reverb with the Pusher protocol; the PHP
+image has no Node, so the widget is not built with Vite. The widget requests
+`per_page=10` and walks every page so the table can show every open position. That loop
+is there to save time: this slice has no paginator UI.
 
 Placing the tag is the easy piece of replacing this widget. The old page stays up, one
 tag takes the place of one table, and no second framework is added. The hard piece is
@@ -247,7 +256,8 @@ unchanged: the widget still needs a Sanctum token and the internal account id in
 of `positions.php?login=`. The shadow DOM keeps the old `#positions` styles and
 scripts off the new table while both are on the page. The cost is that the portal's CSS
 does not apply inside the element, so the widget carries its own styles until a design
-system exists. `textContent` keeps `comment` as text; the shadow tree does not.
+system exists. The shell and rows are cloned from static `<template>` markup.
+`textContent` keeps `comment` as text; the shadow tree does not.
 
 The stable boundary is the tag and its attributes, plus the REST payload and
 `position.updated`. A later React tree can mount inside the same element without
