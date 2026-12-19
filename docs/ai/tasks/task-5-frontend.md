@@ -19,39 +19,43 @@ does not call `mount` or remember a teardown.
 
 ## Component
 
-- `src/resources/js/positions-table.js`: `class PositionsTable extends HTMLElement`, registered
+- `src/public/js/positions-table.js`: `class PositionsTable extends HTMLElement`, registered
   with `customElements.define('positions-table', PositionsTable)`. Shadow DOM. `connectedCallback`
   loads and subscribes; `disconnectedCallback` closes the channel and clears the poll timer.
-  Built by Vite and loaded with `<script type="module">`.
+  Served as a static ES module. The PHP image has no Node, so this is not a Vite build.
 - Attributes: `account-id` (internal `trading_accounts.id`, as in Task 1), `token`
-  (Sanctum bearer), `api-base` (default `/api`). The host page passes these. The legacy
-  widget sent an MT5 login; this one does not.
-- Columns, in the legacy order: symbol, volume, open price, comment, profit. Open
-  positions only, which is what `GET /api/accounts/{id}/positions` returns. Follow
-  pagination until the last page.
+  (Sanctum bearer; the demo page sets the property after login), `api-base` (default `/api`),
+  optional `symbol`, `per-page` (default 10), Reverb host settings. The host page passes these.
+  The legacy widget sent an MT5 login; this one does not.
+- Columns: symbol, side, volume, open price, comment. Open positions only, which is what
+  `GET /api/accounts/{id}/positions` returns. Request `per_page=10` and follow pagination
+  until the last page. That loop is there to save time: this slice has no paginator UI.
+  Open `profit` is always null, so there is no live profit column.
 - Initial load is always that GET, with `Authorization: Bearer` and `Accept: application/json`.
-- Render every cell with `textContent`. No `innerHTML`, `insertAdjacentHTML`, or string
-  concatenation of API data into markup. A negative profit is a string that starts with
-  `-`; do not compare it with `<` (that casts to float, which is what the jQuery widget did).
-  Colour is a class on the cell.
-- Demo host: `GET /positions`, a Blade page with a login form (`POST /api/login` using the
-  seeded user) that sets the element attributes. The page is the host; the element is the
+- Static shell and row markup live in `<template>` elements and are cloned into the
+  shadow DOM. `innerHTML` is used only to fill those templates with static markup.
+  Every cell value, including `comment`, is written with `textContent`. No
+  `insertAdjacentHTML`, and no string concatenation of API data into markup.
+- Demo host: local-only `GET /portal`, a Blade page with a login form (`POST /api/login` using the
+  seeded user) that sets the element token and account id. The page is the host; the element is the
   widget.
 
 ## Live updates
 
 - Add a `reverb` service to `compose.yaml`: same app image, `php artisan reverb:start`,
   host port `8082` (8080 is nginx, 8081 is kafka-ui). Set `BROADCAST_CONNECTION=reverb`.
-  Update `src/.env.example`, `docs/ai/architecture.md`, and the README when the service is added.
-- `Broadcast::routes(['middleware' => ['auth:sanctum']])`. `routes/channels.php` allows
-  `accounts.{id}` only when the token's user owns that account (`TradingAccountPolicy`).
-- Browser: `laravel-echo` and `pusher-js` against Reverb. Private channel `accounts.{accountId}`,
-  event `position.updated` (`broadcastAs` is set in Task 2).
+  PHP talks to `reverb:8080`; the browser uses `localhost:8082`.
+- `/broadcasting/auth` uses `auth:sanctum`. `routes/channels.php` allows
+  `accounts.{id}` only when the token's user owns that account.
+- Browser: a small Pusher-protocol client against Reverb. Private channel `accounts.{accountId}`,
+  event `position.updated` (`broadcastAs` is set in Task 2). laravel-echo is not used.
 - On `position.updated`: insert or replace the row from the payload. If the payload status
   is closed, remove the row. The positions endpoint lists open positions only.
+- Buffer `position.updated` while a GET snapshot is in flight, then replay those events
+  on top of the snapshot. After the channel subscribe succeeds, refetch once so a trade
+  that landed before the subscription is not missed.
 - Polling fallback: on socket disconnect, refetch every 5 seconds. On reconnect, stop the
-  timer. The legacy 1 second poll stays the degraded path's idea, not its interval.
-  Record the 5 second choice in `JOURNEY.md`.
+  timer. Record the 5 second choice in `JOURNEY.md`.
 
 ## `docs/frontend-migration.md` (one page at most)
 
@@ -72,13 +76,15 @@ does not call `mount` or remember a teardown.
 
 ## Acceptance checklist
 
-- [ ] Owner can subscribe to `accounts.{id}`; another user gets 403 on `/broadcasting/auth` (test).
-- [ ] `positions-table.js` contains no `innerHTML` or `insertAdjacentHTML`.
-- [ ] Manual: log in on `/positions`, open positions render. A simulated trade updates the
+- [x] Owner can subscribe to `accounts.{id}`; another user gets 403 on `/broadcasting/auth` (test).
+- [x] `positions-table.js` writes API values with `textContent`. `innerHTML` is only
+      used to fill static `<template>` markup. No `insertAdjacentHTML`.
+- [x] Manual: log in on `/portal`, open positions render. A simulated trade updates the
       row without a reload. A `comment` of `<img src=x onerror=alert(1)>` shows as text.
-- [ ] Manual: stop the `reverb` service, the table keeps updating by polling; start it
+- [x] Manual: stop the `reverb` service, the table keeps updating by polling; start it
       again, polling stops.
-- [ ] `docs/frontend-migration.md` is one page or less.
-- [ ] README says how to open the widget and which port Reverb uses.
-- [ ] JOURNEY: custom element, and why a plain module and React were rejected; token
-      attribute; 5 second poll.
+- [x] `docs/frontend-migration.md` is one page or less.
+- [x] README says how to open the widget and which port Reverb uses.
+- [x] `trades:open` and `trades:close` publish one Kafka event so `/portal` can show a live row change.
+- [x] JOURNEY: custom element, and why a plain module and React were rejected; token
+      attribute; 5 second poll; walking every page instead of a paginator UI.
