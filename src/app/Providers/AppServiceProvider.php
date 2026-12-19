@@ -10,15 +10,22 @@ use App\Ingestion\DatabaseCircuitBreaker;
 use App\Ingestion\PublishesRetries;
 use App\Ingestion\RetryPublisher;
 use App\Ingestion\TradeEventProcessor;
+use App\Pricing\CachedPricingClient;
+use App\Pricing\PricingClient;
+use App\Pricing\SoapPricingClient;
 use App\Support\ApiErrorOpenApi;
 use App\Support\TradeLedgerConfig;
 use Dedoc\Scramble\Configuration\DocumentTransformers;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 final class AppServiceProvider extends ServiceProvider
 {
@@ -28,6 +35,22 @@ final class AppServiceProvider extends ServiceProvider
         $this->app->bind(PublishesRetries::class, RetryPublisher::class);
         $this->app->bind('db.connector.pgsql', PostgresConnector::class);
         $this->app->singleton(DatabaseCircuitBreaker::class);
+        $this->app->bind(PricingClient::class, function (Application $app): PricingClient {
+            $config = $app->make(TradeLedgerConfig::class);
+            $repository = Cache::store($config->pricingCacheStore());
+            $store = $repository->getStore();
+
+            if (! $store instanceof LockProvider) {
+                throw new RuntimeException('Pricing cache store must support locks.');
+            }
+
+            return new CachedPricingClient(
+                $app->make(SoapPricingClient::class),
+                $repository,
+                $store,
+                $config,
+            );
+        });
     }
 
     public function boot(): void

@@ -83,6 +83,59 @@ final class TradeLedgerConfig
         return $this->positiveInt('ingestion.db_circuit_cooldown_ms');
     }
 
+    public function pricingEndpoint(): string
+    {
+        return $this->nonEmptyString('pricing.endpoint');
+    }
+
+    public function pricingConnectTimeoutSeconds(): int
+    {
+        return $this->positiveInt('pricing.connect_timeout_seconds');
+    }
+
+    public function pricingTimeoutSeconds(): int
+    {
+        return $this->positiveInt('pricing.timeout_seconds');
+    }
+
+    public function pricingCacheStore(): string
+    {
+        return $this->nonEmptyString('pricing.cache_store');
+    }
+
+    public function pricingCacheTtlSeconds(): int
+    {
+        return $this->positiveInt('pricing.cache_ttl_seconds');
+    }
+
+    public function pricingLockTtlSeconds(): int
+    {
+        $ttl = $this->positiveInt('pricing.lock_ttl_seconds');
+        $minimum = $this->pricingConnectTimeoutSeconds() + $this->pricingTimeoutSeconds();
+
+        if ($ttl <= $minimum) {
+            throw new RuntimeException(
+                'Config [trade_ledger.pricing.lock_ttl_seconds] must be greater than the connect and request timeouts combined.',
+            );
+        }
+
+        return $ttl;
+    }
+
+    public function pricingLockWaitSeconds(): int
+    {
+        $wait = $this->positiveInt('pricing.lock_wait_seconds');
+        $minimum = $this->pricingConnectTimeoutSeconds() + $this->pricingTimeoutSeconds();
+
+        if ($wait <= $minimum) {
+            throw new RuntimeException(
+                'Config [trade_ledger.pricing.lock_wait_seconds] must be greater than the connect and request timeouts combined.',
+            );
+        }
+
+        return $wait;
+    }
+
     private function positiveInt(string $key): int
     {
         $value = config('trade_ledger.'.$key);
