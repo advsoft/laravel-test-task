@@ -7,7 +7,9 @@ alwaysApply: false
 # Testing conventions
 
 - Tests run with `docker compose exec app php artisan test` against the PostgreSQL database
-  `trade_ledger_test`. Never switch to SQLite: the code relies on `ON CONFLICT`, `FOR UPDATE`,
+  `trade_ledger_test`. `phpunit.xml` sets that with `force="true"`, because the app container
+  already exports `DB_DATABASE=trade_ledger` and PHPUnit will not override it otherwise.
+  Never switch to SQLite: the code relies on `ON CONFLICT`, `FOR UPDATE`,
   partial indexes and the append-only trigger on `ledger_entries`.
 - Use `RefreshDatabase` in feature tests and model factories for setup.
 - Name tests after behaviour: `test_duplicate_event_does_not_change_balance`.
