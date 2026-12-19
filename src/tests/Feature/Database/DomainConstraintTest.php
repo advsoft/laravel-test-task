@@ -28,6 +28,13 @@ final class DomainConstraintTest extends TestCase
         $this->assertIsString($index->indexdef);
         $this->assertStringContainsString("(trading_account_id, symbol)", $index->indexdef);
         $this->assertStringContainsString("((status)::text = 'open'::text)", $index->indexdef);
+
+        $summaryIndex = DB::selectOne("select indexdef from pg_indexes where indexname = 'positions_closed_summary_idx'");
+        $this->assertIsObject($summaryIndex);
+        $this->assertIsString($summaryIndex->indexdef);
+        $this->assertStringContainsString('(trading_account_id, closed_at)', $summaryIndex->indexdef);
+        $this->assertStringContainsString('INCLUDE (symbol, volume, profit)', $summaryIndex->indexdef);
+        $this->assertStringContainsString("((status)::text = 'closed'::text)", $summaryIndex->indexdef);
     }
 
     public function test_database_rejects_ledger_updates(): void
