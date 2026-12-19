@@ -153,10 +153,43 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
-  retry:
+  retry-1:
     <<: *app
-    command: ["php", "artisan", "trades:retry"]
+    command: ["php", "artisan", "trades:retry", "1"]
     stop_grace_period: 30s
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+
+  retry-2:
+    <<: *app
+    command: ["php", "artisan", "trades:retry", "2"]
+    stop_grace_period: 30s
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+
+  retry-3:
+    <<: *app
+    command: ["php", "artisan", "trades:retry", "3"]
+    stop_grace_period: 30s
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+
+  retry-4:
+    <<: *app
+    command: ["php", "artisan", "trades:retry", "4"]
+    stop_grace_period: 45s
     restart: unless-stopped
     depends_on:
       init:

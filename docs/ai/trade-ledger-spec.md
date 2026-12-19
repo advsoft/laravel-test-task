@@ -11,9 +11,9 @@
   always equals the sum of its ledger entry amounts.
 - **Event:** a message on Kafka topic `mt5.trade-events` produced by the MT5 bridge.
 - **DLQ:** dead-letter topic `mt5.trade-events.dlq` for messages that cannot be applied.
-- **Retry topic:** `mt5.trade-events.retry`. Transient failures are applied there by a
-  separate consumer, up to 5 attempts, then dead-lettered. See `architecture.md` (D4),
-  including the known busy-loop limitation of republishing not-due messages.
+- **Retry topics:** `mt5.trade-events.retry.1` … `mt5.trade-events.retry.4`. Transient
+  failures wait on the delay topic for that backoff step, up to 5 attempts, then are
+  dead-lettered. See `architecture.md` (D4).
 
 ## Trade event (topic `mt5.trade-events`)
 

@@ -14,13 +14,23 @@ final class DatabaseCircuitBreaker
 
     public function allowsAttempt(): bool
     {
+        return $this->remainingCooldownMs() === 0;
+    }
+
+    public function remainingCooldownMs(): int
+    {
         if ($this->openedAt === null) {
-            return true;
+            return 0;
         }
 
         $elapsedMs = (microtime(true) - $this->openedAt) * 1000;
+        $remainingMs = $this->config->dbCircuitCooldownMs() - $elapsedMs;
 
-        return $elapsedMs >= $this->config->dbCircuitCooldownMs();
+        if ($remainingMs <= 0) {
+            return 0;
+        }
+
+        return (int) ceil($remainingMs);
     }
 
     public function recordSuccess(): void

@@ -61,7 +61,7 @@ docker compose exec app php artisan ledger:verify
 
 `trades:simulate` uses the seeded MT5 logins. `--seed` reproduces the same keys and bodies, including `event_id`, position tickets and `occurred_at`. Replaying that seed on a database that already applied those events is a no-op because of `events_inbox`. Malformed messages land on `mt5.trade-events.dlq`. Consumer lag should drain to 0 after the two ingest replicas catch up.
 
-To simulate a database outage, stop Postgres first, then publish. Ingest lag should drain into `mt5.trade-events.retry`. Start Postgres again before you want those retries applied:
+To simulate a database outage, stop Postgres first, then publish. Ingest lag should drain into `mt5.trade-events.retry.1` and the later delay topics. Start Postgres again before you want those retries applied. After pulling this change, run `docker compose up -d` so `kafka-init` can create the new topics; `docker compose down -v` if you also want the old `mt5.trade-events.retry` topic gone:
 
 ```bash
 docker compose stop postgres

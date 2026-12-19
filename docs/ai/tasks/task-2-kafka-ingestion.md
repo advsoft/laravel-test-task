@@ -48,12 +48,13 @@ and must already exist: `ledger_entries.event_id`, and `(trading_account_id, pos
   6. `PositionUpdated::dispatch(...)` (after commit) for position events that were
      `applied` or `merged`. Not for `noop` or duplicates.
 - `RetryPolicy`: `isTransient(Throwable): bool` (SQLSTATE `08*`, `40P01`, `40001`, `55P03`,
-  Redis connection errors), `delayMs(int $attempt): int` (200 ms base, doubling, +-20% jitter),
-  `maxAttempts = 5` from config. Five calls of the processor, then the DLQ. The waits between
-  them are 200 ms, 400 ms, 800 ms and 1.6 s. No sleep in either consume loop.
+  Redis connection errors), `delayMs(int $attempt): int` (200 ms base, `DELAY_MULTIPLIER` 5,
+  +-20% jitter), `maxAttempts = 5` from config. Five calls of the processor, then the DLQ.
+  The waits between them are 200 ms, 1 s, 5 s and 25 s. The ingest loop does not sleep. A delay
+  consumer waits until `x-retry-at` on its own topic.
 - `PublishesRetries` / `RetryPublisher::publish(Message $original, int $attempts, DateTimeInterface $retryAt)`:
-  same key and body, topic `config('trade_ledger.topics.retry')`. Header names are constants
-  on `KafkaHeaders`: `x-attempts`, `x-retry-at` (ISO-8601 UTC), `x-original-topic`,
+  same key and body, topic `config('trade_ledger.topics.retry.{attempts}')`. Header names are constants
+  on `KafkaHeaders`: `x-attempts`, `x-retry-at` (UTC with milliseconds), `x-original-topic`,
   `x-original-partition`, `x-original-offset`, `x-correlation-id`. `RetryPublisher` is
   `final` and bound to `PublishesRetries`.
 - `DeadLetterPublisher::publish(Message $original, DlqReason $reason, Throwable $e, int $attempts)`:
@@ -73,19 +74,19 @@ and must already exist: `ledger_entries.event_id`, and `(trading_account_id, pos
 - `trades:consume`: laravel-kafka consumer on `config('trade_ledger.topics.events')`, group
   `config('trade_ledger.consumer_group')` (`trade-ledger`), manual commit, SIGTERM-aware
   (finish the current message, commit, exit). Per message: parse, call the processor once.
-  Poison goes to the DLQ. A transient error is published to the retry topic with
+  Poison goes to the DLQ. A transient error is published to `mt5.trade-events.retry.1` with
   `x-attempts = 1`, and the offset is committed only after that publish succeeds. Structured
   log line per message with `correlation_id` = `event_id` (or a generated id when unparsable),
   partition, offset, outcome.
-- `trades:retry`: same image, one replica, group `config('trade_ledger.retry_consumer_group')`
-  (`trade-ledger-retry`), on `config('trade_ledger.topics.retry')`. If `x-retry-at` is in the
-  future, publish the message unchanged to the tail and commit. If it is due, call the
-  processor. Success commits. A transient error with attempts still remaining publishes the
-  next attempt (`x-attempts + 1`, a new `x-retry-at`). The fifth failure goes to the DLQ
-  with `retries_exhausted`. Poison on this topic also goes straight to the DLQ.
-  Known limitation, left as-is: republish-to-tail keeps a later due message from waiting
-  behind an earlier not-due one, and it busy-loops deferred copies until `x-retry-at`.
-  The correct fix is one delay topic per backoff step (see `architecture.md` D4).
+- `trades:retry {step}`: same image, one replica per delay step, group
+  `config('trade_ledger.retry_consumer_groups.{step}')` (`trade-ledger-retry-1` … `-4`), on
+  `config('trade_ledger.topics.retry.{step}')`. If `x-retry-at` is in the future, wait until
+  then. Then call the processor. Success commits. A transient error with attempts still
+  remaining publishes the next attempt (`x-attempts + 1`, a new `x-retry-at`) to the next
+  delay topic. The fifth failure goes to the DLQ with `retries_exhausted`. Poison on a delay
+  topic also goes straight to the DLQ. While the circuit is open, a due retry does not call
+  the processor: it counts as a failed attempt and moves to the next delay topic, so a down
+  database cannot stall `retry.1` at one slow connect per message.
 - `trades:simulate --count=500 --duplicate-rate=0.05 --reorder-rate=0.05 --malformed-rate=0.02 --seed=`:
   uses seeded logins, symbols with realistic prices (EURUSD ~1.08, GBPUSD ~1.27, USDJPY ~150,
   XAUUSD ~2650, US500 ~6000...), random-walk prices, volumes 0.01-5.00, lifecycles of
@@ -108,10 +109,11 @@ and must already exist: `ledger_entries.event_id`, and `(trading_account_id, pos
 - [x] Close before open: final position row and balance equal to the in-order result (test).
 - [x] `balance.adjusted` credits and debits with an exact decimal string result (test).
 - [x] Malformed payloads of each kind map to the right `DlqReason` (unit test).
-- [x] `RetryPolicy` classifies transient vs permanent errors and doubles the delay (unit test).
-- [x] A transient failure on the main consumer publishes to the retry topic and commits only
+- [x] `RetryPolicy` classifies transient vs permanent errors and grows the delay by `DELAY_MULTIPLIER` (unit test).
+- [x] A transient failure on the main consumer publishes to the first delay topic and commits only
       after that publish (`Kafka::fake()` test). The ingest loop does not sleep.
-- [x] A retry message that is not due yet is published back to the tail of the retry topic (test).
+- [x] A retry message that is not due yet waits until `x-retry-at`, then applies, and is not republished (test).
+- [x] An open circuit advances a due retry to the next delay topic without calling the processor (test).
 - [x] The fifth failed attempt is published to the DLQ with `retries_exhausted` (test).
 - [x] DLQ message carries the original key, body and reason headers (`Kafka::fake()` test).
 - [x] `PositionUpdated` dispatched only for `applied` and `merged` position events, not for
@@ -119,9 +121,9 @@ and must already exist: `ledger_entries.event_id`, and `(trading_account_id, pos
 - [x] Manual run: `trades:simulate --count=500` with 2 consumers, then `ledger:verify` passes,
       kafka-ui shows the malformed messages in the DLQ and consumer lag drains to 0.
 - [x] Manual run: `docker compose stop postgres` during a simulation, restart before the
-      fifth failed attempt: events are applied from the retry topic and ingest lag stays
-      drained. The backoff waits add up to about 3 seconds, and each failed connect plus
-      the 1 second circuit cooldown stretch the budget beyond that. Leave Postgres down
-      through all 5 attempts: they land in the DLQ with `retries_exhausted`.
+      fifth failed attempt: events are applied from the delay topics and ingest lag stays
+      drained. The backoff waits add up to about 31 seconds before jitter. Leave Postgres down through
+      all 5 attempts: they land in the DLQ with `retries_exhausted`, and `retry.2`–`.4`
+      fill at the delay-consumer pace rather than waiting on a connect timeout per message.
 - [x] JOURNEY: locking choice, idempotency (inbox plus domain backstop), ordering approach,
       retry design, assumptions (unknown login is poison, currency must match the account).

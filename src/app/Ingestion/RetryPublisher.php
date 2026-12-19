@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Ingestion;
 
 use App\Support\TradeLedgerConfig;
+use Carbon\CarbonImmutable;
+use DateTimeImmutable;
 use DateTimeInterface;
 use Junges\Kafka\Contracts\ConsumerMessage;
 use Junges\Kafka\Facades\Kafka;
@@ -18,22 +20,19 @@ final class RetryPublisher implements PublishesRetries
     {
         $headers = $this->baseHeaders($original);
         $headers[KafkaHeaders::ATTEMPTS] = (string) $attempts;
-        $headers[KafkaHeaders::RETRY_AT] = $retryAt->format(DATE_ATOM);
+        $headers[KafkaHeaders::RETRY_AT] = CarbonImmutable::instance(
+            DateTimeImmutable::createFromInterface($retryAt),
+        )->utc()->format('Y-m-d\TH:i:s.v\Z');
 
-        $this->send($original, $headers);
-    }
-
-    public function republish(ConsumerMessage $original): void
-    {
-        $this->send($original, $original->getHeaders());
+        $this->send($original, $attempts, $headers);
     }
 
     /**
      * @param  array<string, mixed>  $headers
      */
-    private function send(ConsumerMessage $original, array $headers): void
+    private function send(ConsumerMessage $original, int $attempts, array $headers): void
     {
-        Kafka::publishSync($this->config->retryTopic())
+        Kafka::publishSync($this->config->retryTopicForAttempt($attempts))
             ->withSerializer(new NullSerializer)
             ->withKey($original->getKey())
             ->withBody($this->body($original))

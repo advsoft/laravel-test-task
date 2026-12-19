@@ -9,8 +9,8 @@ flowchart LR
   Topic --> C2[consumer_2]
   C1 --> Proc[TradeEventProcessor]
   C2 --> Proc
-  Proc -->|"transient"| Retry["mt5.trade-events.retry"]
-  Retry --> RC[retry consumer]
+  Proc -->|"transient"| Retry["retry.1 .. retry.4 delay topics"]
+  Retry --> RC[retry-1 .. retry-4 consumers]
   RC --> Proc
   Proc -->|"tx + FOR UPDATE"| PG[(PostgreSQL)]
   Proc -->|"poison or 5 failed attempts"| DLQ["mt5.trade-events.dlq"]
@@ -29,24 +29,24 @@ flowchart LR
 | `app` | app image | php-fpm serving the API |
 | `web` | `nginx:alpine` | HTTP on `localhost:8080`, proxies PHP to `app:9000` |
 | `consumer` | app image | `php artisan trades:consume`, `deploy.replicas: 2` |
-| `retry` | app image | `php artisan trades:retry`, one replica, same processor |
+| `retry-1` … `retry-4` | app image | `php artisan trades:retry {step}`, one replica per delay topic, same processor. `retry-4` uses `stop_grace_period: 45s` so a 25 s wait plus jitter can finish on shutdown |
 | `queue` | app image | `php artisan queue:work redis` (broadcasts) |
 | `reverb` | app image | `php artisan reverb:start`, host port `8082` |
 | `postgres` | `postgres:17-alpine` | primary DB plus `trade_ledger_test`, tuned config. Host port `54320` is published on purpose for local development. This machine already uses `5432` |
 | `redis` | `redis:8-alpine` | quote cache, broadcast queue, quote-fill lock |
 | `kafka` | `apache/kafka:4.1.1` | one Apache Kafka broker, `kafka:9092` on the Compose network, not published to the host. Broker logs persist on the `kafkadata` volume |
-| `kafka-init` | `apache/kafka:4.1.1` | one-shot: creates `mt5.trade-events` (6 partitions), `mt5.trade-events.retry` (6) and the DLQ (3) |
+| `kafka-init` | `apache/kafka:4.1.1` | one-shot: creates `mt5.trade-events` (6 partitions), `mt5.trade-events.retry.1` … `.4` (6 each) and the DLQ (3) |
 | `kafka-ui` | `kafbat/kafka-ui` | `localhost:8081`, topics, DLQ messages, consumer lag |
 
 Startup order: `postgres`, `redis`, `kafka` healthy, then `kafka-init` and `init` complete,
-then `app`, `web`, `consumer`, `retry`, `reverb`, `queue`. PHP publishes to Reverb at
+then `app`, `web`, `consumer`, `retry-1` … `retry-4`, `reverb`, `queue`. PHP publishes to Reverb at
 `reverb:8080`. The browser connects to `localhost:8082`.
 
 `mt5.trade-events` has 6 partitions. The stack starts with 2 ingest consumers, so each
 owns 3. The same group can grow to 6 consumers, one partition each. A 7th member sits
-idle, because a partition is assigned to only one consumer in the group. The retry topic
-has the same 6 partitions, so a login key lands on the same partition number, and that
-group can also grow to 6. The DLQ has 3 partitions. Nothing in the app consumes it, so it
+idle, because a partition is assigned to only one consumer in the group. Each delay topic
+has the same 6 partitions, so a login key lands on the same partition number, and each
+retry group can also grow to 6. The DLQ has 3 partitions. Nothing in the app consumes it, so it
 does not need the ingest split. One partition would put every dead letter in a single log.
 
 ## Directory layout
@@ -61,16 +61,16 @@ src/
     Console/Commands/   ConsumeTradeEvents, ConsumeTradeRetries, SimulateTrades, OpenDemoTrade, CloseDemoTrade, VerifyLedger, SeedPositionHistory, ExplainSummary, FetchQuotes
     Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason, ProcessingOutcome, PricingFailureReason, CachedQuoteState, QuoteSource
     Events/             PositionUpdated
-    Exceptions/         ApiExceptionRenderer, LedgerEntryImmutableException, PoisonMessageException, MalformedEventException, UnknownAccountException, CurrencyMismatchException, PricingUnavailableException
+    Exceptions/         ApiExceptionRenderer, LedgerEntryImmutableException, PoisonMessageException, MalformedEventException, UnknownAccountException, CurrencyMismatchException, PricingUnavailableException, DatabaseUnavailableException
     Support/            TradeLedgerConfig, ApiErrorOpenApi, NumericString, DecimalPattern
-    Database/           QuotedEnumValues, PostgresConnector
+    Database/           QuotedEnumValues, PostgresConnector, PostgresConnection
     Pricing/            PricingClient, SoapPricingClient, CachedPricingClient, Quote, QuoteLookup, PricingXml, RequestedSymbols
     Http/Controllers/   FakeLegacyPricingController, PortalController
     Http/Controllers/Api/
     Http/Middleware/    EnsureLocalEnvironment
     Http/Requests/      LoginRequest, ListPositionsRequest, SummaryRequest
     Http/Resources/     TradingAccountResource, PositionResource, SymbolSummaryResource
-    Ingestion/          TradeEventPayload, AppliesTradeEvents, TradeEventProcessor, RetryPolicy, PublishesRetries, RetryPublisher, DeadLetterPublisher, KafkaHeaders, RawBodyDeserializer, IngestMessageHandler, RetryMessageHandler, DatabaseCircuitBreaker
+    Ingestion/          TradeEventPayload, AppliesTradeEvents, TradeEventProcessor, RetryPolicy, PublishesRetries, RetryPublisher, RetryWaiter, UsleepRetryWaiter, DeadLetterPublisher, KafkaHeaders, RawBodyDeserializer, IngestMessageHandler, RetryMessageHandler, DatabaseCircuitBreaker
     Performance/        PositionHistorySeeder, HistorySymbols, HistorySymbol
     Simulation/         TradeSimulator, TradeEventPublisher, DemoTradeTarget, SymbolCatalog, SymbolSpec
     Models/             User, TradingAccount, Position, LedgerEntry, EventInbox
@@ -138,65 +138,58 @@ profit immediately (the close event carries the realised profit). A later
 - Rejected: parking early closes in a pending table (delays the balance and needs a sweeper).
 - Rejected: pausing the partition until the open arrives (can block it forever).
 
-### D4. Retries: one retry topic, applied by its own consumer
+### D4. Retries: one delay topic per backoff step
 
 A transient error (SQLSTATE `08*` connection, `40P01` deadlock, `40001` serialization,
 `55P03` lock timeout, Redis connection errors) is not retried in the ingest loop. The main
-consumer publishes the same key and body to `mt5.trade-events.retry` and commits only after
-that publish succeeds. Headers (`KafkaHeaders`): `x-attempts` (failures so far), `x-retry-at`
-(ISO-8601 UTC), plus the original topic, partition, offset and correlation id. The next
-delay doubles from 200 ms (200, 400, 800, 1.6 s, ±20% jitter). The fifth failed attempt is
-published to the DLQ with `retries_exhausted`.
+consumer publishes the same key and body to the delay topic for that attempt and commits
+only after that publish succeeds. Headers (`KafkaHeaders`): `x-attempts` (failures so far),
+`x-retry-at` (UTC with milliseconds), plus the original topic, partition, offset and
+correlation id. The next delay is `base × RetryPolicy::DELAY_MULTIPLIER^(attempt-1)`:
+200 ms base and multiplier 5 give 200 ms, 1 s, 5 s and 25 s, ±20% jitter.
+The fifth failed attempt is published to the DLQ with `retries_exhausted`.
 
-`trades:retry` is one replica of the same image and runs `TradeEventProcessor`. A message
-whose `x-retry-at` is still in the future is published back to the tail of the retry topic
-and the offset is committed, so the loop never sleeps. A due message is applied. Another
-transient failure publishes the next attempt; success commits and finishes. The inbox and
-the account row lock make this second apply safe.
+Topics are named by step so a change to the base delay or multiplier does not rename them:
+`mt5.trade-events.retry.1` (~200 ms, `x-attempts = 1`) through `mt5.trade-events.retry.4`
+(~25 s, `x-attempts = 4`). Each has its own consumer group and Compose service
+(`trades:retry {step}`). A delay consumer waits until `x-retry-at`, then runs
+`TradeEventProcessor`. Another transient failure publishes the next attempt to the next
+delay topic; success commits and finishes. The inbox and the account row lock make this
+second apply safe.
 
 The live partitions see each event once, so an outage cannot pile copies in front of new
-trades, and `mt5.trade-events` lag still means "not yet attempted." Recovery load sits on a
-consumer that can be scaled on its own.
+trades, and `mt5.trade-events` lag still means "not yet attempted." Recovery load sits on
+consumers that can be scaled on their own. Waiting is safe on a delay topic because every
+message there has the same backoff step; a later due message on a shorter-delay topic is
+not held behind a longer wait. Jitter can still make a consumer wait behind an earlier
+message on the same topic, by at most about 20% of that step.
 
 When Postgres is unreachable, each connect used to take about 32 seconds: Docker DNS waited
 8 seconds for the stopped `postgres` name, and Laravel retried that four times. PHP
 containers now use DNS `timeout:1` and `attempts:1`, the pgsql DSN sets `connect_timeout`,
-and a circuit breaker skips the database for one second after a connection failure. Later
-ingest messages go to the retry topic immediately. While that circuit is open, a due retry
-is republished without incrementing `x-attempts`. After the one-second cooldown the retry
-consumer tries Postgres again. If the database is still down, `x-attempts` increases and
-the circuit opens for another second. A long outage still spends the five attempts and
-lands in the DLQ with `retries_exhausted`.
-
-Known limitation, left as-is for now: the retry topic is Kafka offset order, not
-`x-retry-at` order. While a message is not due, the retry consumer republishes it to the
-tail and immediately reads the next offset. A later due message on the same partition is
-applied without waiting for the earlier backoff. The cost is a busy loop: each not-due
-message is copied again as soon as it is read, so the retry topic fills with deferred
-copies and the consumer spends CPU and Kafka I/O circulating them until `x-retry-at`.
-
-The correct fix is one delay topic per backoff step (200 ms, 400 ms, 800 ms, 1.6 s), each
-with its own consumer. A message then waits on the topic that matches its delay, a later
-due message on a shorter-delay topic is not held behind a longer backoff, and the retry
-path does not need to republish not-due copies. Sleeping on the current single retry
-topic until `x-retry-at` would stop the busy loop and would also block a later due
-message behind an earlier one that is still waiting.
+and `PostgresConnector` makes a single connect attempt. A circuit breaker then skips the
+database for one second after a connection failure. Later ingest messages go to
+`mt5.trade-events.retry.1` immediately. While its circuit is open, a delay consumer does
+not call Postgres and does not wait out the cooldown on every message: after `x-retry-at`
+it counts the attempt as failed, `x-attempts` increases, and the message moves to the next
+delay topic. When the cooldown ends, the next due message tries Postgres again. A long
+outage still spends the five attempts and lands in the DLQ with `retries_exhausted`.
 
 - Rejected: sleeping in the main consume loop (blocks every partition that instance owns).
 - Rejected: a router that puts the message back on `mt5.trade-events` (retries sit in front
   of new events, and the topic fills with up to five copies).
-- Rejected: sleeping on the retry consumer until `x-retry-at` (head-of-line blocking: a
+- Rejected: one retry topic with republish-to-tail (a later due message is not blocked, but
+  not-due copies busy-loop until `x-retry-at`).
+- Rejected: sleeping on a single retry topic until `x-retry-at` (head-of-line blocking: a
   later due message waits for an earlier not-due message on the same partition).
-- Deferred: one delay topic per backoff step. This is the intended fix for the busy loop
-  above; Task 2 keeps the single retry topic and republish-to-tail.
 
 ### D5. Poison messages and offsets
 
 Malformed JSON, schema violations, float-typed amounts and unknown logins are dead-lettered
 immediately with headers `x-dlq-reason` (`DlqReason` enum), `x-error-class`, `x-attempts`,
 `x-original-topic`, `x-original-partition`, `x-original-offset`, `x-correlation-id`.
-They never enter the retry topic. Offsets are committed manually only after the message is
-applied, published to the retry topic, or dead-lettered.
+They never enter a delay topic. Offsets are committed manually only after the message is
+applied, published to a delay topic, or dead-lettered.
 
 ### D6. Broadcasting after commit
 

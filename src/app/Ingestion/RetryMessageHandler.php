@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Ingestion;
 
 use App\Enums\DlqReason;
+use App\Exceptions\DatabaseUnavailableException;
 use App\Exceptions\PoisonMessageException;
 use App\Support\TradeLedgerConfig;
 use Carbon\CarbonImmutable;
@@ -24,6 +25,7 @@ final class RetryMessageHandler implements Handler
         private readonly PublishesRetries $retryPublisher,
         private readonly DeadLetterPublisher $deadLetterPublisher,
         private readonly DatabaseCircuitBreaker $circuitBreaker,
+        private readonly RetryWaiter $retryWaiter,
         private readonly TradeLedgerConfig $config,
     ) {}
 
@@ -35,21 +37,21 @@ final class RetryMessageHandler implements Handler
 
         $retryAt = $this->retryAt($message);
 
-        if ($retryAt !== null && $retryAt->isFuture()) {
-            $this->retryPublisher->republish($message);
-            $consumer->commit($message);
-            $this->log($message, $correlationId, 'deferred');
-
-            return;
+        if ($retryAt !== null) {
+            $this->retryWaiter->waitUntil($retryAt);
         }
 
         try {
             $payload = TradeEventPayload::fromJson($raw);
 
             if (! $this->circuitBreaker->allowsAttempt()) {
-                $this->retryPublisher->republish($message);
-                $consumer->commit($message);
-                $this->log($message, $correlationId, 'unavailable');
+                $this->advanceFailedAttempt(
+                    $message,
+                    $consumer,
+                    $correlationId,
+                    $attempts,
+                    new DatabaseUnavailableException,
+                );
 
                 return;
             }
@@ -69,25 +71,7 @@ final class RetryMessageHandler implements Handler
                     DB::disconnect();
                 }
 
-                $nextAttempts = $attempts + 1;
-
-                if ($nextAttempts >= $this->retryPolicy->maxAttempts()) {
-                    $this->deadLetterPublisher->publish(
-                        $message,
-                        DlqReason::RetriesExhausted,
-                        $exception,
-                        $nextAttempts,
-                    );
-                    $consumer->commit($message);
-                    $this->log($message, $correlationId, DlqReason::RetriesExhausted->value);
-
-                    return;
-                }
-
-                $nextRetryAt = CarbonImmutable::now('UTC')->addMilliseconds($this->retryPolicy->delayMs($nextAttempts));
-                $this->retryPublisher->publish($message, $nextAttempts, $nextRetryAt);
-                $consumer->commit($message);
-                $this->log($message, $correlationId, 'retry');
+                $this->advanceFailedAttempt($message, $consumer, $correlationId, $attempts, $exception);
 
                 return;
             }
@@ -96,6 +80,34 @@ final class RetryMessageHandler implements Handler
             $consumer->commit($message);
             $this->log($message, $correlationId, DlqReason::ProcessingError->value);
         }
+    }
+
+    private function advanceFailedAttempt(
+        ConsumerMessage $message,
+        Consumer $consumer,
+        string $correlationId,
+        int $attempts,
+        Throwable $exception,
+    ): void {
+        $nextAttempts = $attempts + 1;
+
+        if ($nextAttempts >= $this->retryPolicy->maxAttempts()) {
+            $this->deadLetterPublisher->publish(
+                $message,
+                DlqReason::RetriesExhausted,
+                $exception,
+                $nextAttempts,
+            );
+            $consumer->commit($message);
+            $this->log($message, $correlationId, DlqReason::RetriesExhausted->value);
+
+            return;
+        }
+
+        $nextRetryAt = CarbonImmutable::now('UTC')->addMilliseconds($this->retryPolicy->delayMs($nextAttempts));
+        $this->retryPublisher->publish($message, $nextAttempts, $nextRetryAt);
+        $consumer->commit($message);
+        $this->log($message, $correlationId, 'retry');
     }
 
     private function rawBody(ConsumerMessage $message): string

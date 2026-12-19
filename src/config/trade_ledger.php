@@ -5,13 +5,23 @@ declare(strict_types=1);
 return [
     'topics' => [
         'events' => env('TRADE_LEDGER_TOPIC_EVENTS', 'mt5.trade-events'),
-        'retry' => env('TRADE_LEDGER_TOPIC_RETRY', 'mt5.trade-events.retry'),
+        'retry' => [
+            1 => env('TRADE_LEDGER_TOPIC_RETRY_1', 'mt5.trade-events.retry.1'),
+            2 => env('TRADE_LEDGER_TOPIC_RETRY_2', 'mt5.trade-events.retry.2'),
+            3 => env('TRADE_LEDGER_TOPIC_RETRY_3', 'mt5.trade-events.retry.3'),
+            4 => env('TRADE_LEDGER_TOPIC_RETRY_4', 'mt5.trade-events.retry.4'),
+        ],
         'dlq' => env('TRADE_LEDGER_TOPIC_DLQ', 'mt5.trade-events.dlq'),
     ],
 
     'consumer_group' => env('TRADE_LEDGER_CONSUMER_GROUP', 'trade-ledger'),
 
-    'retry_consumer_group' => env('TRADE_LEDGER_RETRY_CONSUMER_GROUP', 'trade-ledger-retry'),
+    'retry_consumer_groups' => [
+        1 => env('TRADE_LEDGER_RETRY_CONSUMER_GROUP_1', 'trade-ledger-retry-1'),
+        2 => env('TRADE_LEDGER_RETRY_CONSUMER_GROUP_2', 'trade-ledger-retry-2'),
+        3 => env('TRADE_LEDGER_RETRY_CONSUMER_GROUP_3', 'trade-ledger-retry-3'),
+        4 => env('TRADE_LEDGER_RETRY_CONSUMER_GROUP_4', 'trade-ledger-retry-4'),
+    ],
 
     'retry' => [
         'max_attempts' => (int) env('TRADE_LEDGER_RETRY_MAX_ATTEMPTS', 5),
