@@ -88,6 +88,16 @@ docker compose exec app php artisan pricing:quotes EURUSD XAUUSD
 
 The second call within 5 seconds is served from Redis. The table `source` column shows `soap` or `cache` for each pair. That column is optional for the brief and is only for debugging and testing. The fake endpoint logs one `Fake legacy pricing request` line for the pair of calls. The command exits non-zero if a requested symbol is missing from the response. SOAP Fault handling is covered by tests.
 
+## Summary performance data
+
+```bash
+docker compose exec app php artisan positions:seed-history
+docker compose exec app php artisan ledger:verify
+docker compose exec app php artisan perf:explain-summary 1 2026-11-19 2026-12-19
+```
+
+`positions:seed-history` inserts closed positions in SQL (default 1,000,000 rows, 5,000 accounts). Extra accounts belong to `perf@example.com` with password `password`. Re-running the command appends more history. Keep the summary index migration last if you need to roll it back for a before/after `EXPLAIN`. Details are in `docs/performance.md`.
+
 ## Checks
 
 ```bash
