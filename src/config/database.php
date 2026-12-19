@@ -97,6 +97,14 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'keepalives' => 1,
+            'keepalives_idle' => 1,
+            'keepalives_interval' => 1,
+            'keepalives_count' => 2,
+            'connect_timeout' => (int) env('DB_CONNECT_TIMEOUT', 2),
+            'options' => [
+                PDO::ATTR_TIMEOUT => (int) env('DB_CONNECT_TIMEOUT', 2),
+            ],
         ],
 
         'sqlsrv' => [

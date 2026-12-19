@@ -12,7 +12,8 @@
 - **Event:** a message on Kafka topic `mt5.trade-events` produced by the MT5 bridge.
 - **DLQ:** dead-letter topic `mt5.trade-events.dlq` for messages that cannot be applied.
 - **Retry topic:** `mt5.trade-events.retry`. Transient failures are applied there by a
-  separate consumer, up to 5 attempts, then dead-lettered. See `architecture.md` (D4).
+  separate consumer, up to 5 attempts, then dead-lettered. See `architecture.md` (D4),
+  including the known busy-loop limitation of republishing not-due messages.
 
 ## Trade event (topic `mt5.trade-events`)
 

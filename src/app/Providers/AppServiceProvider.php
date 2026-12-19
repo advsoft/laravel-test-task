@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Database\PostgresConnector;
+use App\Ingestion\AppliesTradeEvents;
+use App\Ingestion\DatabaseCircuitBreaker;
+use App\Ingestion\PublishesRetries;
+use App\Ingestion\RetryPublisher;
+use App\Ingestion\TradeEventProcessor;
 use App\Support\ApiErrorOpenApi;
 use App\Support\TradeLedgerConfig;
 use Dedoc\Scramble\Configuration\DocumentTransformers;
@@ -18,7 +24,10 @@ final class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        $this->app->bind(AppliesTradeEvents::class, TradeEventProcessor::class);
+        $this->app->bind(PublishesRetries::class, RetryPublisher::class);
+        $this->app->bind('db.connector.pgsql', PostgresConnector::class);
+        $this->app->singleton(DatabaseCircuitBreaker::class);
     }
 
     public function boot(): void

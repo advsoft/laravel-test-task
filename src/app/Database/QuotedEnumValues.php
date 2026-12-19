@@ -9,7 +9,7 @@ use InvalidArgumentException;
 
 final class QuotedEnumValues
 {
-    private const string SAFE_VALUE = '/^[a-z0-9_]+$/';
+    private const string SAFE_VALUE = '/^[a-z0-9_.]+$/';
 
     /**
      * @template T of BackedEnum
