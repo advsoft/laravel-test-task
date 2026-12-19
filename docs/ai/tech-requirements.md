@@ -25,7 +25,7 @@ and `mateusjunges/laravel-kafka` must support Laravel 13.
 ## Non-functional requirements
 
 - **One command start:** `docker compose up` starts app, nginx, PostgreSQL, Redis, Kafka,
-  topic creation, two ingest consumers, one retry consumer, Reverb and a queue worker from a fresh clone.
+  topic creation, two ingest consumers, four delay-retry consumers, Reverb and a queue worker from a fresh clone.
 - **Tests:** `docker compose exec app php artisan test` runs the full suite against the
   PostgreSQL database `trade_ledger_test`.
 - **Exact money:** money and prices are `NUMERIC` in the database and strings in JSON and
@@ -35,8 +35,8 @@ and `mateusjunges/laravel-kafka` must support Laravel 13.
 - **Reliability:** event ingestion is idempotent (`events_inbox` in the same transaction,
   with the domain unique keys as a backstop), correct with at least two concurrent
   consumers, tolerant of out-of-order events. Transient failures are handed to
-  `mt5.trade-events.retry` (max 5 attempts, exponential backoff) without blocking the
-  ingest partitions. Poison messages are dead-lettered immediately.
+  `mt5.trade-events.retry.1` … `mt5.trade-events.retry.4` (max 5 attempts, exponential
+  backoff) without blocking the ingest partitions. Poison messages are dead-lettered immediately.
 - **Performance:** the summary endpoint stays fast with at least 1 million closed positions.
 
 ## Column precision (project decision)

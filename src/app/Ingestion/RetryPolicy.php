@@ -16,6 +16,8 @@ use Throwable;
 
 final class RetryPolicy
 {
+    public const int DELAY_MULTIPLIER = 5;
+
     private const string CONNECTION_SQLSTATE_PREFIX = '08';
 
     /** @var list<string> */
@@ -92,7 +94,7 @@ final class RetryPolicy
     public function delayMs(int $attempt): int
     {
         $base = $this->config->retryBaseDelayMs();
-        $delay = $base * (2 ** max(0, $attempt - 1));
+        $delay = $base * (self::DELAY_MULTIPLIER ** max(0, $attempt - 1));
         $jitterRatio = new Number(NumericString::of($this->config->retryJitterRatio()));
 
         if ($jitterRatio->compare(0) === 0) {

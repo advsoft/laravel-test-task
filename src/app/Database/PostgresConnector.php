@@ -9,6 +9,25 @@ use Illuminate\Database\Connectors\PostgresConnector as BasePostgresConnector;
 final class PostgresConnector extends BasePostgresConnector
 {
     /**
+     * One connect attempt. Laravel would otherwise retry a lost connection here
+     * and turn a 1 s DNS timeout into two seconds per probe while Postgres is down.
+     *
+     * @param  string  $dsn
+     * @param  array<string, mixed>  $config
+     * @param  array<int, mixed>  $options
+     */
+    public function createConnection($dsn, array $config, array $options)
+    {
+        [$username, $password] = [
+            $config['username'] ?? null, $config['password'] ?? null,
+        ];
+
+        return $this->createPdoConnection(
+            $dsn, $username, $password, $options
+        );
+    }
+
+    /**
      * @param  array<string, mixed>  $config
      */
     protected function getDsn(array $config): string

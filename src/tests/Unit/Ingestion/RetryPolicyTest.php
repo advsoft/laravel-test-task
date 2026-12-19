@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Ingestion;
 
 use App\Ingestion\RetryPolicy;
+use App\Support\TradeLedgerConfig;
 use Illuminate\Database\QueryException;
 use PDOException;
 use RuntimeException;
@@ -39,29 +40,30 @@ final class RetryPolicyTest extends TestCase
         $this->assertFalse($policy->isTransient(new RuntimeException('boom')));
     }
 
-    public function test_delay_doubles_without_jitter(): void
+    public function test_delay_grows_by_the_multiplier_without_jitter(): void
     {
         config(['trade_ledger.retry.jitter_ratio' => '0']);
-        config(['trade_ledger.retry.base_delay_ms' => 200]);
 
         $policy = app(RetryPolicy::class);
+        $base = app(TradeLedgerConfig::class)->retryBaseDelayMs();
+        $steps = app(TradeLedgerConfig::class)->retryDelayStepCount();
 
-        $this->assertSame(200, $policy->delayMs(1));
-        $this->assertSame(400, $policy->delayMs(2));
-        $this->assertSame(800, $policy->delayMs(3));
-        $this->assertSame(1600, $policy->delayMs(4));
+        for ($attempt = 1; $attempt <= $steps; $attempt++) {
+            $expected = $base * (RetryPolicy::DELAY_MULTIPLIER ** ($attempt - 1));
+            $this->assertSame($expected, $policy->delayMs($attempt));
+        }
     }
 
     public function test_delay_stays_within_jitter_bounds(): void
     {
-        config(['trade_ledger.retry.jitter_ratio' => '0.20']);
-        config(['trade_ledger.retry.base_delay_ms' => 200]);
-
         $policy = app(RetryPolicy::class);
+        $config = app(TradeLedgerConfig::class);
+        $base = $config->retryBaseDelayMs();
+        $jitter = (float) $config->retryJitterRatio();
         $delay = $policy->delayMs(1);
 
-        $this->assertGreaterThanOrEqual(160, $delay);
-        $this->assertLessThanOrEqual(240, $delay);
+        $this->assertGreaterThanOrEqual((int) round($base * (1 - $jitter)), $delay);
+        $this->assertLessThanOrEqual((int) round($base * (1 + $jitter)), $delay);
     }
 
     private function queryException(string $sqlState): QueryException

@@ -12,6 +12,7 @@ use App\Ingestion\IngestMessageHandler;
 use App\Ingestion\KafkaHeaders;
 use App\Ingestion\PublishesRetries;
 use App\Ingestion\RetryMessageHandler;
+use App\Ingestion\RetryWaiter;
 use App\Ingestion\TradeEventPayload;
 use App\Models\TradingAccount;
 use App\Support\TradeLedgerConfig;
@@ -41,18 +42,19 @@ final class MessageHandlerTest extends TestCase
 
         $consumer = Mockery::mock(Consumer::class);
         $consumer->shouldReceive('commit')->once()->andReturnUsing(function (): void {
-            Kafka::assertPublishedOn(app(TradeLedgerConfig::class)->retryTopic());
+            Kafka::assertPublishedOn($this->retryTopic(1));
         });
 
         $message = $this->consumed(TradeEventFixture::json(TradeEventFixture::openedArray(5_012_345)));
 
         app(IngestMessageHandler::class)($message, $consumer);
 
-        Kafka::assertPublishedOn(app(TradeLedgerConfig::class)->retryTopic(), function (ProducerMessage $published) use ($message): bool {
+        Kafka::assertPublishedOn($this->retryTopic(1), function (ProducerMessage $published) use ($message): bool {
             return $published->getKey() === $message->getKey()
                 && $published->getBody() === $message->getBody()
                 && ($published->getHeaders()[KafkaHeaders::ATTEMPTS] ?? null) === '1';
         });
+        Kafka::assertNothingPublishedOn($this->retryTopic(2));
     }
 
     public function test_failed_retry_publish_does_not_commit(): void
@@ -61,11 +63,6 @@ final class MessageHandlerTest extends TestCase
         $this->app->instance(PublishesRetries::class, new class implements PublishesRetries
         {
             public function publish(ConsumerMessage $original, int $attempts, DateTimeInterface $retryAt): void
-            {
-                throw new RuntimeException('broker unavailable');
-            }
-
-            public function republish(ConsumerMessage $original): void
             {
                 throw new RuntimeException('broker unavailable');
             }
@@ -97,7 +94,7 @@ final class MessageHandlerTest extends TestCase
         );
 
         $this->assertSame(0, $processor->calls);
-        Kafka::assertPublishedOn(app(TradeLedgerConfig::class)->retryTopic());
+        Kafka::assertPublishedOn($this->retryTopic(1));
     }
 
     public function test_unavailable_database_opens_the_circuit_for_the_next_ingest_message(): void
@@ -115,10 +112,11 @@ final class MessageHandlerTest extends TestCase
         $this->assertSame(1, $processor->calls);
     }
 
-    public function test_open_circuit_republishes_due_retry_without_incrementing_attempts(): void
+    public function test_open_circuit_advances_due_retry_without_calling_the_processor(): void
     {
         Kafka::fake();
         $processor = $this->bindCountingProcessor();
+        $waiter = $this->bindRecordingWaiter();
         app(DatabaseCircuitBreaker::class)->recordFailure();
 
         $consumer = Mockery::mock(Consumer::class);
@@ -133,9 +131,86 @@ final class MessageHandlerTest extends TestCase
         );
 
         $this->assertSame(0, $processor->calls);
-        Kafka::assertPublishedOn(app(TradeLedgerConfig::class)->retryTopic(), function (ProducerMessage $published): bool {
-            return ($published->getHeaders()[KafkaHeaders::ATTEMPTS] ?? null) === '1';
+        $this->assertCount(1, $waiter->waits);
+        Kafka::assertPublishedOn($this->retryTopic(2), function (ProducerMessage $published): bool {
+            return ($published->getHeaders()[KafkaHeaders::ATTEMPTS] ?? null) === '2';
         });
+        Kafka::assertNothingPublishedOn($this->retryTopic(1));
+        Kafka::assertNothingPublishedOn(app(TradeLedgerConfig::class)->dlqTopic());
+    }
+
+    public function test_due_retry_applies_after_the_circuit_cooldown(): void
+    {
+        Kafka::fake();
+        config(['trade_ledger.ingestion.db_circuit_cooldown_ms' => 20]);
+        $processor = $this->bindCountingProcessor();
+        app(DatabaseCircuitBreaker::class)->recordFailure();
+        usleep(30_000);
+
+        $consumer = Mockery::mock(Consumer::class);
+        $consumer->shouldReceive('commit')->once();
+
+        app(RetryMessageHandler::class)(
+            $this->consumed(
+                TradeEventFixture::json(TradeEventFixture::openedArray(5_012_345)),
+                headers: $this->dueRetryHeaders(),
+            ),
+            $consumer,
+        );
+
+        $this->assertSame(1, $processor->calls);
+        $this->assertNothingPublishedOnRetryTopics();
+        Kafka::assertNothingPublishedOn(app(TradeLedgerConfig::class)->dlqTopic());
+    }
+
+    public function test_open_circuit_fifth_retry_goes_to_dlq_without_calling_the_processor(): void
+    {
+        Kafka::fake();
+        $processor = $this->bindCountingProcessor();
+        app(DatabaseCircuitBreaker::class)->recordFailure();
+
+        $consumer = Mockery::mock(Consumer::class);
+        $consumer->shouldReceive('commit')->once();
+
+        app(RetryMessageHandler::class)(
+            $this->consumed(
+                TradeEventFixture::json(TradeEventFixture::openedArray(5_012_345)),
+                headers: [
+                    KafkaHeaders::ATTEMPTS => '4',
+                    KafkaHeaders::RETRY_AT => CarbonImmutable::now('UTC')->subSecond()->toIso8601String(),
+                ],
+            ),
+            $consumer,
+        );
+
+        $this->assertSame(0, $processor->calls);
+        Kafka::assertPublishedOn(app(TradeLedgerConfig::class)->dlqTopic(), function (ProducerMessage $published): bool {
+            return ($published->getHeaders()[KafkaHeaders::DLQ_REASON] ?? null) === DlqReason::RetriesExhausted->value
+                && ($published->getHeaders()[KafkaHeaders::ATTEMPTS] ?? null) === '5';
+        });
+        $this->assertNothingPublishedOnRetryTopics();
+    }
+
+    public function test_failed_retry_on_the_first_delay_topic_publishes_to_the_second(): void
+    {
+        Kafka::fake();
+        $this->bindFailingProcessor('40P01');
+
+        $consumer = Mockery::mock(Consumer::class);
+        $consumer->shouldReceive('commit')->once();
+
+        app(RetryMessageHandler::class)(
+            $this->consumed(
+                TradeEventFixture::json(TradeEventFixture::openedArray(5_012_345)),
+                headers: $this->dueRetryHeaders(),
+            ),
+            $consumer,
+        );
+
+        Kafka::assertPublishedOn($this->retryTopic(2), function (ProducerMessage $published): bool {
+            return ($published->getHeaders()[KafkaHeaders::ATTEMPTS] ?? null) === '2';
+        });
+        Kafka::assertNothingPublishedOn($this->retryTopic(1));
         Kafka::assertNothingPublishedOn(app(TradeLedgerConfig::class)->dlqTopic());
     }
 
@@ -158,27 +233,34 @@ final class MessageHandlerTest extends TestCase
         });
     }
 
-    public function test_retry_message_that_is_not_due_is_republished_to_the_tail(): void
+    public function test_retry_message_that_is_not_due_waits_then_applies_without_republishing(): void
     {
         Kafka::fake();
+        $processor = $this->bindCountingProcessor();
+        $waiter = $this->bindRecordingWaiter();
 
         $consumer = Mockery::mock(Consumer::class);
         $consumer->shouldReceive('commit')->once();
 
-        $body = TradeEventFixture::json(TradeEventFixture::openedArray(5_012_345));
-        $retryAt = CarbonImmutable::now('UTC')->addMinutes(5)->toIso8601String();
-        $message = $this->consumed($body, headers: [
-            KafkaHeaders::ATTEMPTS => '1',
-            KafkaHeaders::RETRY_AT => $retryAt,
-            KafkaHeaders::CORRELATION_ID => 'corr-1',
-        ]);
+        $retryAt = CarbonImmutable::now('UTC')->addMinutes(5);
+        $message = $this->consumed(
+            TradeEventFixture::json(TradeEventFixture::openedArray(5_012_345)),
+            headers: [
+                KafkaHeaders::ATTEMPTS => '1',
+                KafkaHeaders::RETRY_AT => $retryAt->format('Y-m-d\TH:i:s.v\Z'),
+                KafkaHeaders::CORRELATION_ID => 'corr-1',
+            ],
+        );
 
         app(RetryMessageHandler::class)($message, $consumer);
 
-        Kafka::assertPublishedOn(app(TradeLedgerConfig::class)->retryTopic(), function (ProducerMessage $published) use ($body, $retryAt): bool {
-            return $published->getBody() === $body
-                && ($published->getHeaders()[KafkaHeaders::RETRY_AT] ?? null) === $retryAt;
-        });
+        $this->assertSame(1, $processor->calls);
+        $this->assertNotEmpty($waiter->waits);
+        $this->assertSame(
+            $retryAt->format('Y-m-d\TH:i:s.v\Z'),
+            CarbonImmutable::instance($waiter->waits[0])->utc()->format('Y-m-d\TH:i:s.v\Z'),
+        );
+        $this->assertNothingPublishedOnRetryTopics();
     }
 
     public function test_fifth_failed_retry_attempt_goes_to_dlq_with_retries_exhausted(): void
@@ -203,6 +285,7 @@ final class MessageHandlerTest extends TestCase
             return ($published->getHeaders()[KafkaHeaders::DLQ_REASON] ?? null) === DlqReason::RetriesExhausted->value
                 && ($published->getHeaders()[KafkaHeaders::ATTEMPTS] ?? null) === '5';
         });
+        $this->assertNothingPublishedOnRetryTopics();
     }
 
     public function test_poison_on_retry_topic_goes_straight_to_dlq(): void
@@ -222,7 +305,7 @@ final class MessageHandlerTest extends TestCase
         Kafka::assertPublishedOn(app(TradeLedgerConfig::class)->dlqTopic(), function (ProducerMessage $published): bool {
             return ($published->getHeaders()[KafkaHeaders::DLQ_REASON] ?? null) === DlqReason::InvalidJson->value;
         });
-        Kafka::assertNothingPublishedOn(app(TradeLedgerConfig::class)->retryTopic());
+        $this->assertNothingPublishedOnRetryTopics();
     }
 
     public function test_unknown_account_on_ingest_goes_to_dlq_and_leaves_no_inbox_row(): void
@@ -296,7 +379,7 @@ final class MessageHandlerTest extends TestCase
                 && $published->getBody() === $body
                 && ($published->getHeaders()[KafkaHeaders::DLQ_REASON] ?? null) === $reason->value;
         });
-        Kafka::assertNothingPublishedOn(app(TradeLedgerConfig::class)->retryTopic());
+        $this->assertNothingPublishedOnRetryTopics();
         $this->assertDatabaseCount('events_inbox', 0);
     }
 
@@ -309,6 +392,39 @@ final class MessageHandlerTest extends TestCase
             KafkaHeaders::ATTEMPTS => '1',
             KafkaHeaders::RETRY_AT => CarbonImmutable::now('UTC')->subSecond()->toIso8601String(),
         ];
+    }
+
+    private function retryTopic(int $step): string
+    {
+        return app(TradeLedgerConfig::class)->retryTopicForStep($step);
+    }
+
+    private function assertNothingPublishedOnRetryTopics(): void
+    {
+        foreach (app(TradeLedgerConfig::class)->retryTopics() as $topic) {
+            Kafka::assertNothingPublishedOn($topic);
+        }
+    }
+
+    /**
+     * @return RetryWaiter&object{waits: list<DateTimeInterface>}
+     */
+    private function bindRecordingWaiter(): RetryWaiter
+    {
+        $waiter = new class implements RetryWaiter
+        {
+            /** @var list<DateTimeInterface> */
+            public array $waits = [];
+
+            public function waitUntil(DateTimeInterface $retryAt): void
+            {
+                $this->waits[] = $retryAt;
+            }
+        };
+
+        $this->app->instance(RetryWaiter::class, $waiter);
+
+        return $waiter;
     }
 
     private function bindFailingProcessor(string $sqlState): void

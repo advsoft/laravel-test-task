@@ -8,8 +8,8 @@ alwaysApply: false
 
 - The whole stack must start from a fresh clone with a single `docker compose up`:
   no manual `composer install`, `.env` copy, key generation or migration steps.
-- One PHP image (`docker/php/Dockerfile`) is shared by `init`, `app`, `consumer`, `retry`,
-  `queue` and `reverb` through the `x-app` YAML anchor. Add PHP extensions there with `install-php-extensions`.
+- One PHP image (`docker/php/Dockerfile`) is shared by `init`, `app`, `consumer`, `retry-1`
+  through `retry-4`, `queue` and `reverb` through the `x-app` YAML anchor. Add PHP extensions there with `install-php-extensions`.
 - Migrations and seeding run only in the one-shot `init` service. Other PHP services depend
   on it with `condition: service_completed_successfully`, so they never race.
 - Use `depends_on` with `condition: service_healthy`; every stateful service has a healthcheck.

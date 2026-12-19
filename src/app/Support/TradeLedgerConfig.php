@@ -38,9 +38,48 @@ final class TradeLedgerConfig
         return $this->nonEmptyString('topics.events');
     }
 
-    public function retryTopic(): string
+    public function retryDelayStepCount(): int
     {
-        return $this->nonEmptyString('topics.retry');
+        $steps = $this->retryMaxAttempts() - 1;
+
+        if ($steps < 1) {
+            throw new RuntimeException('Config [trade_ledger.retry.max_attempts] must allow at least one delay step.');
+        }
+
+        $topics = config('trade_ledger.topics.retry');
+        $groups = config('trade_ledger.retry_consumer_groups');
+
+        if (! is_array($topics) || ! is_array($groups) || count($topics) !== $steps || count($groups) !== $steps) {
+            throw new RuntimeException('Config [trade_ledger.topics.retry] and [trade_ledger.retry_consumer_groups] must define one entry per delay step.');
+        }
+
+        return $steps;
+    }
+
+    public function retryTopicForStep(int $step): string
+    {
+        $this->assertRetryStep($step);
+
+        return $this->nonEmptyString('topics.retry.'.$step);
+    }
+
+    public function retryTopicForAttempt(int $attempts): string
+    {
+        return $this->retryTopicForStep($attempts);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function retryTopics(): array
+    {
+        $topics = [];
+
+        for ($step = 1; $step <= $this->retryDelayStepCount(); $step++) {
+            $topics[] = $this->retryTopicForStep($step);
+        }
+
+        return $topics;
     }
 
     public function dlqTopic(): string
@@ -53,9 +92,11 @@ final class TradeLedgerConfig
         return $this->nonEmptyString('consumer_group');
     }
 
-    public function retryConsumerGroup(): string
+    public function retryConsumerGroupForStep(int $step): string
     {
-        return $this->nonEmptyString('retry_consumer_group');
+        $this->assertRetryStep($step);
+
+        return $this->nonEmptyString('retry_consumer_groups.'.$step);
     }
 
     public function retryMaxAttempts(): int
@@ -195,6 +236,15 @@ final class TradeLedgerConfig
         }
 
         return $key;
+    }
+
+    private function assertRetryStep(int $step): void
+    {
+        $steps = $this->retryDelayStepCount();
+
+        if ($step < 1 || $step > $steps) {
+            throw new RuntimeException("Retry delay step [{$step}] must be between 1 and {$steps}.");
+        }
     }
 
     private function positiveInt(string $key): int

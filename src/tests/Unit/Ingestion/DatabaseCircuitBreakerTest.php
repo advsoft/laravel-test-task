@@ -20,6 +20,7 @@ final class DatabaseCircuitBreakerTest extends TestCase
         $circuit->recordFailure();
 
         $this->assertFalse($circuit->allowsAttempt());
+        $this->assertGreaterThan(0, $circuit->remainingCooldownMs());
 
         usleep(60_000);
 
@@ -28,5 +29,6 @@ final class DatabaseCircuitBreakerTest extends TestCase
         $circuit->recordSuccess();
 
         $this->assertTrue($circuit->allowsAttempt());
+        $this->assertSame(0, $circuit->remainingCooldownMs());
     }
 }
