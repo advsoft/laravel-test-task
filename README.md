@@ -27,7 +27,7 @@ docker compose down
 docker compose down -v
 ```
 
-`down -v` deletes the Postgres volume. The next `up` creates `trade_ledger` and `trade_ledger_test` again.
+`down` keeps the Postgres and Kafka volumes. `down -v` deletes them. The next `up` creates `trade_ledger`, `trade_ledger_test` and the Kafka topics again.
 
 ## API docs
 
@@ -47,6 +47,25 @@ curl -s -X POST http://localhost:8080/api/login \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json' \
   -d '{"email":"demo1@example.com","password":"password"}'
+```
+
+## Simulate and verify
+
+Kafka UI is at http://localhost:8081. Publish a mixed stream, then check balances against the ledger:
+
+```bash
+docker compose exec app php artisan trades:simulate --count=500 --seed=42
+docker compose exec app php artisan ledger:verify
+```
+
+`trades:simulate` uses the seeded MT5 logins. `--seed` reproduces the same keys and bodies, including `event_id`, position tickets and `occurred_at`. Replaying that seed on a database that already applied those events is a no-op because of `events_inbox`. Malformed messages land on `mt5.trade-events.dlq`. Consumer lag should drain to 0 after the two ingest replicas catch up.
+
+To simulate a database outage, stop Postgres first, then publish. Ingest lag should drain into `mt5.trade-events.retry`. Start Postgres again before you want those retries applied:
+
+```bash
+docker compose stop postgres
+docker compose exec app php artisan trades:simulate --count=500 --seed=99
+docker compose start postgres
 ```
 
 ## Checks
