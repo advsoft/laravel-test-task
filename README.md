@@ -29,6 +29,17 @@ docker compose down -v
 
 `down -v` deletes the Postgres volume. The next `up` creates `trade_ledger` and `trade_ledger_test` again.
 
+## API login
+
+Seeded users are `demo1@example.com`, `demo2@example.com` and `demo3@example.com`, password `password`. `demo1` owns MT5 logins `5012345`, `5012346` and `5012347`. `{account}` in the API is `trading_accounts.id`, not the login. On a fresh database the first account id is `1`.
+
+```bash
+curl -s -X POST http://localhost:8080/api/login \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -d '{"email":"demo1@example.com","password":"password"}'
+```
+
 ## Checks
 
 ```bash

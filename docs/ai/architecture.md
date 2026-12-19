@@ -58,7 +58,9 @@ src/
     Console/Commands/   ConsumeTradeEvents, ConsumeTradeRetries, SimulateTrades, VerifyLedger, SeedPositionHistory, ExplainSummary
     Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason
     Events/             PositionUpdated
-    Exceptions/         MalformedEventException, UnknownAccountException, PricingUnavailableException, ...
+    Exceptions/         ApiExceptionRenderer, LedgerEntryImmutableException, MalformedEventException, ...
+    Support/            TradeLedgerConfig
+    Database/           QuotedEnumValues
     Pricing/            PricingClient, SoapPricingClient, CachedPricingClient, Quote
     Http/Controllers/Api/
     Http/Requests/      LoginRequest, ListPositionsRequest, SummaryRequest

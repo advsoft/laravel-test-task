@@ -4,6 +4,8 @@ Brief: `task.md` section 5, Task 4. Decision D7: `docs/ai/architecture.md`.
 
 ## Summary endpoint
 
+Register this route here. Task 1 does not. The other-client 404 for it is part of the checklist below.
+
 - `GET /api/accounts/{account}/summary?from=&to=` -> `Api\SummaryController` (invokable).
 - `SummaryRequest`: `from` and `to` optional `date_format:Y-m-d`; default range is the last
   30 days; `to` must be after `from`; maximum range 366 days. Range is half-open
