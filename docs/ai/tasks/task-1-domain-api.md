@@ -43,13 +43,15 @@ Brief: `task.md` section 5, Task 1. Contracts: `docs/ai/trade-ledger-spec.md`.
   - group `auth:sanctum`:
     - `GET /accounts/{account}` -> `Api\TradingAccountController@show`
     - `GET /accounts/{account}/positions` -> `Api\PositionController@index`
-    - `GET /accounts/{account}/summary` -> `Api\SummaryController` (Task 4)
-- Form Requests: `LoginRequest` (email, password, optional `device_name`),
+- `GET /accounts/{account}/summary` is registered in Task 4, including its other-client 404 test.
+- Form Requests: `LoginRequest` (email, password),
   `ListPositionsRequest` (`symbol` optional, same regex as the spec, `per_page` 1-100).
 - Resources: `TradingAccountResource`, `PositionResource` (money as strings, `comment` as
   plain string; escaping is the client's job and is tested in Task 5).
 - `TradingAccountPolicy::view(User, TradingAccount)`: owner allowed, otherwise
-  `Response::denyAsNotFound()`. Controllers call `Gate::authorize('view', $account)`.
+  `Response::denyAsNotFound()`. `TradingAccountController` calls `Gate::authorize('view', $account)`;
+  `ListPositionsRequest::authorize()` does the same before validation so a foreign account with
+  an invalid `symbol` still returns 404, not 422.
 - Error envelope in `src/bootstrap/app.php` `withExceptions()` for `api/*` requests: map
   `ValidationException`, `AuthenticationException`, `ModelNotFoundException` /
   `NotFoundHttpException`, `ThrottleRequestsException` and the fallback to the format and
@@ -57,14 +59,14 @@ Brief: `task.md` section 5, Task 1. Contracts: `docs/ai/trade-ledger-spec.md`.
 
 ## Acceptance checklist
 
-- [ ] Migrations run cleanly from scratch and roll back.
-- [ ] Updating or deleting a `ledger_entries` row fails at the DB level (tested).
-- [ ] `POST /api/login` returns a token for seeded credentials; wrong password returns 401
+- [x] Migrations run cleanly from scratch and roll back.
+- [x] Updating or deleting a `ledger_entries` row fails at the DB level (tested).
+- [x] `POST /api/login` returns a token for seeded credentials; wrong password returns 401
       in the error envelope; the 6th attempt in a minute returns 429.
-- [ ] `GET /api/accounts/{id}` returns the account with `balance` as a string.
-- [ ] Another user's account returns 404 `not_found` on all three account endpoints.
-- [ ] `GET /api/accounts/{id}/positions?symbol=EURUSD` returns only open EURUSD positions,
+- [x] `GET /api/accounts/{id}` returns the account with `balance` as a string.
+- [x] Another user's account returns 404 `not_found` on both account endpoints.
+- [x] `GET /api/accounts/{id}/positions?symbol=EURUSD` returns only open EURUSD positions,
       paginated; invalid symbol returns 422 `validation_failed` with field details.
-- [ ] Missing token returns 401 `unauthenticated`.
-- [ ] Feature tests cover all of the above; Larastan clean.
-- [ ] JOURNEY: schema decisions, 404-vs-403, `{account}` is the internal id, negative balances.
+- [x] Missing token returns 401 `unauthenticated`.
+- [x] Feature tests cover all of the above; Larastan clean.
+- [x] JOURNEY: schema decisions, 404-vs-403, `{account}` is the internal id, negative balances.
