@@ -29,6 +29,15 @@ docker compose down -v
 
 `down -v` deletes the Postgres volume. The next `up` creates `trade_ledger` and `trade_ledger_test` again.
 
+## API docs
+
+In `local`, Scramble serves the docs at http://localhost:8080/docs/api and the OpenAPI document at http://localhost:8080/docs/api.json. Other environments, including production, get `403`. Import `docs/openapi.json` into Postman. After route or resource changes:
+
+```bash
+docker compose exec app php artisan scramble:export
+cp src/storage/app/openapi.json docs/openapi.json
+```
+
 ## API login
 
 Seeded users are `demo1@example.com`, `demo2@example.com` and `demo3@example.com`, password `password`. `demo1` owns MT5 logins `5012345`, `5012346` and `5012347`. `{account}` in the API is `trading_accounts.id`, not the login. On a fresh database the first account id is `1`.

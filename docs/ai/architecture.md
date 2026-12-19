@@ -59,7 +59,7 @@ src/
     Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason
     Events/             PositionUpdated
     Exceptions/         ApiExceptionRenderer, LedgerEntryImmutableException, MalformedEventException, ...
-    Support/            TradeLedgerConfig
+    Support/            TradeLedgerConfig, ApiErrorOpenApi
     Database/           QuotedEnumValues
     Pricing/            PricingClient, SoapPricingClient, CachedPricingClient, Quote
     Http/Controllers/Api/
@@ -69,6 +69,7 @@ src/
     Models/             User, TradingAccount, Position, LedgerEntry, EventInbox
     Policies/           TradingAccountPolicy
   config/trade_ledger.php   topics, consumer groups, retry settings, pricing cache
+  config/scramble.php       OpenAPI title, local docs UI, bearer security
   resources/js/positions-table.js   Task 5 web component
 docker/                   php, nginx, postgres
 ```
