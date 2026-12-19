@@ -9,6 +9,7 @@ use App\Enums\EventType;
 use App\Enums\PositionSide;
 use App\Exceptions\MalformedEventException;
 use App\Models\Position;
+use App\Support\DecimalPattern;
 use App\Support\NumericString;
 use BcMath\Number;
 use Carbon\CarbonImmutable;
@@ -21,8 +22,6 @@ final readonly class TradeEventPayload
     private const string CURRENCY_PATTERN = '/^[A-Z]{3}$/';
 
     private const string VOLUME_PATTERN = '/^\d{1,10}(\.\d{1,2})?$/';
-
-    private const string PRICE_PATTERN = '/^\d{1,12}(\.\d{1,8})?$/';
 
     private const string PROFIT_PATTERN = '/^-?\d{1,16}(\.\d{1,4})?$/';
 
@@ -68,7 +67,7 @@ final readonly class TradeEventPayload
             $symbol = self::symbol($decoded);
             $side = self::side($decoded);
             $volume = self::positiveDecimal($decoded, 'volume', self::VOLUME_PATTERN);
-            $price = self::positiveDecimal($decoded, 'price', self::PRICE_PATTERN);
+            $price = self::positiveDecimal($decoded, 'price', DecimalPattern::PRICE);
             $profit = $eventType === EventType::PositionClosed
                 ? self::signedDecimal($decoded, 'profit', self::PROFIT_PATTERN)
                 : self::optionalSignedDecimal($decoded, 'profit', self::PROFIT_PATTERN);

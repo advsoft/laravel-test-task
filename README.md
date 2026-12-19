@@ -68,6 +68,17 @@ docker compose exec app php artisan trades:simulate --count=500 --seed=99
 docker compose start postgres
 ```
 
+## Pricing quotes
+
+There is no live legacy pricing service. In `local`, `POST /_fake/legacy-pricing` returns the Appendix A2 success fixture. `.env.example` points `TRADE_LEDGER_PRICING_ENDPOINT` at `http://web/_fake/legacy-pricing`.
+
+```bash
+docker compose exec app php artisan pricing:quotes EURUSD XAUUSD
+docker compose exec app php artisan pricing:quotes EURUSD XAUUSD
+```
+
+The second call within 5 seconds is served from Redis. The table `source` column shows `soap` or `cache` for each pair. That column is optional for the brief and is only for debugging and testing. The fake endpoint logs one `Fake legacy pricing request` line for the pair of calls. The command exits non-zero if a requested symbol is missing from the response. SOAP Fault handling is covered by tests.
+
 ## Checks
 
 ```bash
