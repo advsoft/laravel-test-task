@@ -29,4 +29,14 @@ return [
         'positions_per_page' => 50,
         'positions_max_per_page' => 100,
     ],
+
+    'pricing' => [
+        'endpoint' => env('TRADE_LEDGER_PRICING_ENDPOINT', ''),
+        'connect_timeout_seconds' => (int) env('TRADE_LEDGER_PRICING_CONNECT_TIMEOUT_SECONDS', 1),
+        'timeout_seconds' => (int) env('TRADE_LEDGER_PRICING_TIMEOUT_SECONDS', 2),
+        'cache_store' => env('TRADE_LEDGER_PRICING_CACHE_STORE', 'redis'),
+        'cache_ttl_seconds' => (int) env('TRADE_LEDGER_PRICING_CACHE_TTL_SECONDS', 5),
+        'lock_ttl_seconds' => (int) env('TRADE_LEDGER_PRICING_LOCK_TTL_SECONDS', 5),
+        'lock_wait_seconds' => (int) env('TRADE_LEDGER_PRICING_LOCK_WAIT_SECONDS', 4),
+    ],
 ];

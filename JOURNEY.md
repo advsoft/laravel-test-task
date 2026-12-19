@@ -25,3 +25,11 @@ Transient failures go to `mt5.trade-events.retry` with exponential backoff. Afte
 Tests were hitting the demo database until `phpunit.xml` also set the DB name in `<server>`. After review I made `--seed` reproduce simulate payloads, added handler tests for the poison account cases, and put `RetryPublisher` behind an interface.
 
 Stopping Postgres made each consumer wait about 32 seconds per message before retry, because DNS for `postgres` failed slowly and Laravel retried the connection. Connect timeout, a short DNS timeout, and a circuit breaker now move later messages to retry without waiting on the database.
+
+# Task 3
+
+HTTP client for legacy `GetQuotes`, mapped to `Quote` DTOs with bid and ask kept as the exact XML strings. Faults, timeouts, connection errors, transport errors and malformed bodies throw `PricingUnavailableException`. Quotes are cached per symbol for 5 seconds; a miss takes sorted per-symbol fill locks, re-reads the cache, and calls SOAP once for whatever is still missing. That lock is only for the cache fill, not the Task 2 balance lock.
+
+Assumptions: the request is `GetQuotes` with one `Symbol` child per symbol in `urn:legacy-pricing:v1`, `SOAPAction` is `urn:legacy-pricing:v1/GetQuotes`, and a Fault is taken from the body even if HTTP is not 500. Rejected `SoapClient` / `ext-soap` (no WSDL, extension not in the image). Floating profit is out of scope.
+
+No live endpoint. Local-only `POST /_fake/legacy-pricing` serves the success fixture so `pricing:quotes` can run against the stack; faults stay in tests with `Http::fake()`. The command's `source` column is optional and only for debugging and testing. Cursor drafted the client, cache, tests and docs; I checked the mapping against Appendix A2, ran tests and Larastan, and ran `pricing:quotes` twice against the fake.
