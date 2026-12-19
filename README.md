@@ -73,6 +73,15 @@ docker compose start postgres
 There is no live legacy pricing service. In `local`, `POST /_fake/legacy-pricing` returns the Appendix A2 success fixture. `.env.example` points `TRADE_LEDGER_PRICING_ENDPOINT` at `http://web/_fake/legacy-pricing`.
 
 ```bash
+docker compose exec app curl -sS -D - \
+  -X POST http://web/_fake/legacy-pricing \
+  -H 'Content-Type: text/xml; charset=utf-8' \
+  --data '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body/></soap:Envelope>'
+```
+
+The response is HTTP `200` with `Content-Type: text/xml; charset=utf-8` and the success fixture body (`EURUSD` bid `1.08430`, `XAUUSD` bid `2651.20`).
+
+```bash
 docker compose exec app php artisan pricing:quotes EURUSD XAUUSD
 docker compose exec app php artisan pricing:quotes EURUSD XAUUSD
 ```
