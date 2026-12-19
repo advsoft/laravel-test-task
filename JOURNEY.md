@@ -57,3 +57,15 @@ The first delay-topic cut still parked a due retry on the same topic while the c
 Backoff uses `RetryPolicy::DELAY_MULTIPLIER` (5), so the waits are 200 ms, 1 s, 5 s and 25 s before jitter. Tests read that constant and the configured base delay instead of hardcoding 400 / 800 / 1600. `retry-4` uses `stop_grace_period: 45s` so a 25 s wait plus jitter can finish on shutdown.
 
 Assumption: topic names use the step number, not the delay in milliseconds, so a change to `TRADE_LEDGER_RETRY_BASE_DELAY_MS` or the multiplier does not rename topics. Existing Kafka volumes still hold the old retry topic until `docker compose down -v`; `kafka-init` creates the new topics with `--if-not-exists`. Cursor drafted the routing, wait, Compose services, tests and docs. I checked the handler tests, Larastan, and that ingest still publishes attempt 1 to `retry.1`.
+
+# What I would do with more time
+
+The stretch goals are optional. Observability is partly there: ingest and retry write a JSON log line per event with `correlation_id`, Laravel serves `/up`, and Kafka UI on port 8081 shows consumer lag. With another day I would finish the rest of that list.
+
+I would add a GitHub Actions workflow that runs `php artisan test` and Larastan on push and pull request. Tests and static analysis already run in the containers; CI would just make that automatic.
+
+I would throttle the Sanctum account, positions and summary routes, not only `POST /api/login`, and add API security headers such as `X-Frame-Options`, `X-Content-Type-Options` and `Referrer-Policy`. Nginx already hides `X-Powered-By`.
+
+I would make `/up` check Postgres, Redis and Kafka, and put the duplicate-payload warning on the same JSON ingestion channel as the per-event lines. Lag can stay in Kafka UI for this test.
+
+I would also write the short note on MetaTrader 4 and Iress. The ledger, inbox and account lock can stay. What changes is the adapter: MT4 is order-ticket based, and Iress is typically FIX or a vendor API with fill events, so both would be mapped onto the current open/close/adjust model before they hit the processor.
