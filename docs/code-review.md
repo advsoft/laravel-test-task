@@ -10,7 +10,7 @@ Return value type is missing
 - Using find() instead of findOrFail() or an exists validation rule
 
 ## Structure
-All logic and database requests are placed in the controller methods. The controller should only have auth, validation, and other protocol-specific logic. Business logic should be moved out into the service and model layers.
+All logic and database requests are placed in the controller methods. The controller should only have auth, validation, and other protocol-specific logic. Business logic should be moved out into service or actions, model specific into models.
 
 ## Return values
 [Optional] No use of a Laravel Resources
