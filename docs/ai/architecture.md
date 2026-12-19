@@ -55,14 +55,16 @@ src/
   app/
     Actions/            GetAccountSummaryAction, ...
     Casts/              DecimalString
-    Console/Commands/   ConsumeTradeEvents, ConsumeTradeRetries, SimulateTrades, VerifyLedger, SeedPositionHistory, ExplainSummary
-    Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason, ProcessingOutcome
+    Console/Commands/   ConsumeTradeEvents, ConsumeTradeRetries, SimulateTrades, VerifyLedger, SeedPositionHistory, ExplainSummary, FetchQuotes
+    Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason, ProcessingOutcome, PricingFailureReason, CachedQuoteState, QuoteSource
     Events/             PositionUpdated
-    Exceptions/         ApiExceptionRenderer, LedgerEntryImmutableException, PoisonMessageException, MalformedEventException, UnknownAccountException, CurrencyMismatchException
-    Support/            TradeLedgerConfig, ApiErrorOpenApi, NumericString
+    Exceptions/         ApiExceptionRenderer, LedgerEntryImmutableException, PoisonMessageException, MalformedEventException, UnknownAccountException, CurrencyMismatchException, PricingUnavailableException
+    Support/            TradeLedgerConfig, ApiErrorOpenApi, NumericString, DecimalPattern
     Database/           QuotedEnumValues, PostgresConnector
-    Pricing/            PricingClient, SoapPricingClient, CachedPricingClient, Quote
+    Pricing/            PricingClient, SoapPricingClient, CachedPricingClient, Quote, QuoteLookup, PricingXml, RequestedSymbols
+    Http/Controllers/   FakeLegacyPricingController
     Http/Controllers/Api/
+    Http/Middleware/    EnsureLocalEnvironment
     Http/Requests/      LoginRequest, ListPositionsRequest, SummaryRequest
     Http/Resources/     TradingAccountResource, PositionResource, SymbolSummaryResource
     Ingestion/          TradeEventPayload, AppliesTradeEvents, TradeEventProcessor, RetryPolicy, PublishesRetries, RetryPublisher, DeadLetterPublisher, KafkaHeaders, RawBodyDeserializer, IngestMessageHandler, RetryMessageHandler, DatabaseCircuitBreaker
@@ -71,6 +73,7 @@ src/
     Policies/           TradingAccountPolicy
   config/trade_ledger.php   topics, consumer groups, retry settings, pricing cache
   config/scramble.php       OpenAPI title, local docs UI, bearer security
+  resources/fixtures/pricing/   Appendix A2 SOAP fixtures
   resources/js/positions-table.js   Task 5 web component
 docker/                   php, nginx, postgres
 ```
@@ -214,12 +217,22 @@ daily rollups) are discussed in `docs/performance.md`.
 
 ### D9. Quote cache: Redis TTL plus a per-symbol lock
 
-`GetQuotes` results are cached per symbol for 5 seconds. A miss takes
-`Cache::lock` for that symbol, re-reads the cache, and only then calls SOAP. Waiters
-block on the lock instead of calling the legacy service. The lock is a short lease around
-a cache fill. It is not the balance lock from D1: the worst outcome of an expired lease is
-a second SOAP call, not a double credit. If the lock cannot be acquired, or Redis is down,
-throw `PricingUnavailableException` rather than calling SOAP anyway.
+`GetQuotes` results are cached per symbol for 5 seconds as plain arrays, not `Quote`
+objects (`serializable_classes` is false). A miss takes a fill lock for each missing
+symbol, in sorted order, re-reads the cache, and only then calls SOAP once for the
+symbols that are still missing. Waiters block on the lock instead of calling the legacy
+service. Lock TTL and lock wait are separate settings; both are longer than the HTTP
+connect and request timeouts combined. The lock is a short lease around a cache fill.
+It is not the balance lock from D1: the worst outcome of an expired lease is a second
+SOAP call, not a double credit. If the lock cannot be acquired, or Redis is down, throw
+`PricingUnavailableException` rather than calling SOAP anyway.
+
+The SOAP call uses the HTTP client and the Appendix A2 fixtures. `ext-soap` is not
+installed, and there is no WSDL. Timeouts and connection failures are separate
+`PricingFailureReason` values. A fake endpoint serves the success fixture only when
+`APP_ENV` is `local`, so `pricing:quotes` can be run against the stack. SOAP Faults
+are covered by tests. The command prints a `source` column (`cache` or `soap`) for
+debugging and testing.
 
 ### D10. Positions widget: a custom element
 

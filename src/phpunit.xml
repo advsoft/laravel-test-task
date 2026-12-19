@@ -43,5 +43,7 @@
         <env name="PULSE_ENABLED" value="false" force="true"/>
         <env name="TELESCOPE_ENABLED" value="false" force="true"/>
         <env name="NIGHTWATCH_ENABLED" value="false" force="true"/>
+        <env name="TRADE_LEDGER_PRICING_ENDPOINT" value="http://pricing.test/soap" force="true"/>
+        <env name="TRADE_LEDGER_PRICING_CACHE_STORE" value="array" force="true"/>
     </php>
 </phpunit>
