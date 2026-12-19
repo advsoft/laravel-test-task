@@ -28,6 +28,8 @@ return [
         'login_attempts_per_minute' => (int) env('TRADE_LEDGER_LOGIN_ATTEMPTS_PER_MINUTE', 5),
         'positions_per_page' => 50,
         'positions_max_per_page' => 100,
+        'summary_default_days' => 30,
+        'summary_max_days' => 366,
     ],
 
     'pricing' => [
