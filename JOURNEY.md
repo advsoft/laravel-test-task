@@ -13,3 +13,5 @@ Laravel lives in `src/`. `trades:consume` and `trades:retry` only join their gro
 # Task 1
 
 Domain schema and models for clients, MT5 accounts, open/closed positions, and an append-only ledger (DB trigger plus model guards). Sanctum login and read APIs for balance, paginated open positions with optional symbol filter, and a shared JSON error shape. Owners only: policy returns 404 for other users' accounts; money and prices stay decimal strings end-to-end. Seeded demo users and feature tests; summary endpoint left for Task 4.
+
+Scramble generates OpenAPI from the existing routes. Local UI is `/docs/api`; `docs/openapi.json` is the Postman import. A document transformer writes the shared error envelope and maps account `403` to `404`. Docs routes stay local-only; production gets `403`.

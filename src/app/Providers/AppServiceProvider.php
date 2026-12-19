@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Support\ApiErrorOpenApi;
 use App\Support\TradeLedgerConfig;
+use Dedoc\Scramble\Configuration\DocumentTransformers;
+use Dedoc\Scramble\Scramble;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -27,5 +30,11 @@ final class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute($attempts)->by($emailKey.'|'.$request->ip());
         });
+
+        Scramble::configure()->withDocumentTransformers(
+            static function (DocumentTransformers $transformers): void {
+                $transformers->prepend(ApiErrorOpenApi::class);
+            },
+        );
     }
 }
