@@ -119,8 +119,9 @@ and must already exist: `ledger_entries.event_id`, and `(trading_account_id, pos
 - [x] Manual run: `trades:simulate --count=500` with 2 consumers, then `ledger:verify` passes,
       kafka-ui shows the malformed messages in the DLQ and consumer lag drains to 0.
 - [x] Manual run: `docker compose stop postgres` during a simulation, restart before the
-      retry budget is spent (the waits add up to about 3 seconds): events are applied from
-      the retry topic and ingest lag stays drained. Leave Postgres down through all 5
-      attempts: they land in the DLQ with `retries_exhausted`.
+      fifth failed attempt: events are applied from the retry topic and ingest lag stays
+      drained. The backoff waits add up to about 3 seconds, and each failed connect plus
+      the 1 second circuit cooldown stretch the budget beyond that. Leave Postgres down
+      through all 5 attempts: they land in the DLQ with `retries_exhausted`.
 - [x] JOURNEY: locking choice, idempotency (inbox plus domain backstop), ordering approach,
       retry design, assumptions (unknown login is poison, currency must match the account).

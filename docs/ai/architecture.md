@@ -155,9 +155,11 @@ When Postgres is unreachable, each connect used to take about 32 seconds: Docker
 8 seconds for the stopped `postgres` name, and Laravel retried that four times. PHP
 containers now use DNS `timeout:1` and `attempts:1`, the pgsql DSN sets `connect_timeout`,
 and a circuit breaker skips the database for one second after a connection failure. Later
-ingest messages go to the retry topic immediately. Due retry messages are republished
-without incrementing `x-attempts` while the circuit is open, so an outage does not burn
-the retry budget.
+ingest messages go to the retry topic immediately. While that circuit is open, a due retry
+is republished without incrementing `x-attempts`. After the one-second cooldown the retry
+consumer tries Postgres again. If the database is still down, `x-attempts` increases and
+the circuit opens for another second. A long outage still spends the five attempts and
+lands in the DLQ with `retries_exhausted`.
 
 Known limitation, left as-is for now: the retry topic is Kafka offset order, not
 `x-retry-at` order. While a message is not due, the retry consumer republishes it to the
