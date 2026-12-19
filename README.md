@@ -8,12 +8,13 @@ Laravel 13 service that ingests MT5 trade events from Kafka and serves account b
 docker compose up -d
 ```
 
-The first start runs `init` (copies `.env`, installs PHP dependencies, generates the app key, migrates and seeds) and `kafka-init` (creates the Kafka topics).
+The first start runs `init` (copies `.env`, installs PHP dependencies, generates the app key and Reverb keys, migrates and seeds) and `kafka-init` (creates the Kafka topics).
 
 | Service | Address |
 | --- | --- |
 | App | http://localhost:8080 |
 | Kafka UI | http://localhost:8081 |
+| Reverb | `localhost:8082` |
 | Postgres (from the host) | 127.0.0.1:54320 |
 
 Postgres is published on `127.0.0.1:54320` on purpose, so local tools such as pgAdmin can connect during development. The host already uses 5432–5434, so the published port is 54320, and the bind is loopback only. Kafka is not published. The app, consumers, and Kafka UI use `kafka:9092` on the Compose network. App containers use `postgres:5432` there too. Redis is only reachable inside that network.
@@ -97,6 +98,19 @@ docker compose exec app php artisan perf:explain-summary 1 2026-11-19 2026-12-19
 ```
 
 `positions:seed-history` inserts closed positions in SQL (default 1,000,000 rows, 5,000 accounts). Extra accounts belong to `perf@example.com` with password `password`. Re-running the command appends more history. Keep the summary index migration last if you need to roll it back for a before/after `EXPLAIN`. Details are in `docs/performance.md`.
+
+## Positions widget
+
+In `local`, open http://localhost:8080/portal. Log in with `demo1@example.com` and password `password`. Account id `1` is MT5 login `5012345` on a fresh database. The page mounts `<positions-table>`, which loads open positions from the API and updates live over Reverb. If the socket drops, the widget polls every 5 seconds. The widget requests `per_page=10` and walks every page so the table can show every open position. That loop is there to save time: this slice has no paginator UI.
+
+`trades:simulate` is a mixed Kafka stream: it opens and closes trades on every demo login, so rows rarely stay on this table. To watch the widget change, publish one event for the portal account:
+
+```bash
+docker compose exec app php artisan trades:open --account=1 --comment='portal demo'
+docker compose exec app php artisan trades:close --account=1
+```
+
+`trades:open` publishes `position.opened` and waits until ingest marks the position open. `trades:close` publishes `position.closed` for the newest open ticket on that account, or for a ticket you pass: `php artisan trades:close 12 --account=1`. Optional flags include `--symbol`, `--side`, `--volume`, `--price` and `--comment`.
 
 ## Checks
 

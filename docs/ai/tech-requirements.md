@@ -16,7 +16,7 @@ This file restates the hard requirements and adds the project decisions taken on
 | Auth | Laravel Sanctum | Sanctum personal access tokens |
 | API docs | not specified | `dedoc/scramble`; OpenAPI in `docs/openapi.json` |
 | Static analysis | stretch goal | Larastan level 8 |
-| WebSockets (Task 5) | Laravel Reverb or similar | Reverb, added in Task 5; until then `BROADCAST_CONNECTION=log` |
+| WebSockets (Task 5) | Laravel Reverb or similar | Reverb on host port `8082` |
 | Positions widget (Task 5) | vanilla JS (module or web component); React if explained | custom element `<positions-table>` |
 
 Version risks to check while scaffolding: the `rdkafka` extension must build on PHP 8.5,
@@ -25,7 +25,7 @@ and `mateusjunges/laravel-kafka` must support Laravel 13.
 ## Non-functional requirements
 
 - **One command start:** `docker compose up` starts app, nginx, PostgreSQL, Redis, Kafka,
-  topic creation, two ingest consumers, one retry consumer and a queue worker from a fresh clone.
+  topic creation, two ingest consumers, one retry consumer, Reverb and a queue worker from a fresh clone.
 - **Tests:** `docker compose exec app php artisan test` runs the full suite against the
   PostgreSQL database `trade_ledger_test`.
 - **Exact money:** money and prices are `NUMERIC` in the database and strings in JSON and

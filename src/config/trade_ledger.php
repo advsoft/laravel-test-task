@@ -41,4 +41,12 @@ return [
         'lock_ttl_seconds' => (int) env('TRADE_LEDGER_PRICING_LOCK_TTL_SECONDS', 5),
         'lock_wait_seconds' => (int) env('TRADE_LEDGER_PRICING_LOCK_WAIT_SECONDS', 4),
     ],
+
+    'frontend' => [
+        'positions_widget_per_page' => (int) env('TRADE_LEDGER_POSITIONS_WIDGET_PER_PAGE', 10),
+        'positions_poll_interval_ms' => (int) env('TRADE_LEDGER_POSITIONS_POLL_INTERVAL_MS', 5000),
+        'reverb_public_host' => env('TRADE_LEDGER_REVERB_PUBLIC_HOST', 'localhost'),
+        'reverb_public_port' => (int) env('TRADE_LEDGER_REVERB_PUBLIC_PORT', 8082),
+        'reverb_public_scheme' => env('TRADE_LEDGER_REVERB_PUBLIC_SCHEME', 'http'),
+    ],
 ];
