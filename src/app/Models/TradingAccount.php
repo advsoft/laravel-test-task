@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $login
  * @property string $currency
  * @property string $balance
+ * @property string|null $ledger_sum
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */

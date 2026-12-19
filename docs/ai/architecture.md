@@ -31,7 +31,7 @@ flowchart LR
 | `queue` | app image | `php artisan queue:work redis` (broadcasts) |
 | `postgres` | `postgres:17-alpine` | primary DB plus `trade_ledger_test`, tuned config. Host port `54320` is published on purpose for local development. This machine already uses `5432` |
 | `redis` | `redis:8-alpine` | quote cache, broadcast queue, quote-fill lock |
-| `kafka` | `apache/kafka:4.1.1` | one Apache Kafka broker, `kafka:9092` on the Compose network, not published to the host |
+| `kafka` | `apache/kafka:4.1.1` | one Apache Kafka broker, `kafka:9092` on the Compose network, not published to the host. Broker logs persist on the `kafkadata` volume |
 | `kafka-init` | `apache/kafka:4.1.1` | one-shot: creates `mt5.trade-events` (6 partitions), `mt5.trade-events.retry` (6) and the DLQ (3) |
 | `kafka-ui` | `kafbat/kafka-ui` | `localhost:8081`, topics, DLQ messages, consumer lag |
 
@@ -56,16 +56,17 @@ src/
     Actions/            GetAccountSummaryAction, ...
     Casts/              DecimalString
     Console/Commands/   ConsumeTradeEvents, ConsumeTradeRetries, SimulateTrades, VerifyLedger, SeedPositionHistory, ExplainSummary
-    Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason
+    Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason, ProcessingOutcome
     Events/             PositionUpdated
-    Exceptions/         ApiExceptionRenderer, LedgerEntryImmutableException, MalformedEventException, ...
-    Support/            TradeLedgerConfig, ApiErrorOpenApi
-    Database/           QuotedEnumValues
+    Exceptions/         ApiExceptionRenderer, LedgerEntryImmutableException, PoisonMessageException, MalformedEventException, UnknownAccountException, CurrencyMismatchException
+    Support/            TradeLedgerConfig, ApiErrorOpenApi, NumericString
+    Database/           QuotedEnumValues, PostgresConnector
     Pricing/            PricingClient, SoapPricingClient, CachedPricingClient, Quote
     Http/Controllers/Api/
     Http/Requests/      LoginRequest, ListPositionsRequest, SummaryRequest
     Http/Resources/     TradingAccountResource, PositionResource, SymbolSummaryResource
-    Ingestion/          TradeEventPayload, TradeEventProcessor, RetryPolicy, RetryPublisher, DeadLetterPublisher, KafkaHeaders
+    Ingestion/          TradeEventPayload, AppliesTradeEvents, TradeEventProcessor, RetryPolicy, PublishesRetries, RetryPublisher, DeadLetterPublisher, KafkaHeaders, RawBodyDeserializer, IngestMessageHandler, RetryMessageHandler, DatabaseCircuitBreaker
+    Simulation/         TradeSimulator, SymbolCatalog, SymbolSpec
     Models/             User, TradingAccount, Position, LedgerEntry, EventInbox
     Policies/           TradingAccountPolicy
   config/trade_ledger.php   topics, consumer groups, retry settings, pricing cache
@@ -150,11 +151,35 @@ The live partitions see each event once, so an outage cannot pile copies in fron
 trades, and `mt5.trade-events` lag still means "not yet attempted." Recovery load sits on a
 consumer that can be scaled on its own.
 
+When Postgres is unreachable, each connect used to take about 32 seconds: Docker DNS waited
+8 seconds for the stopped `postgres` name, and Laravel retried that four times. PHP
+containers now use DNS `timeout:1` and `attempts:1`, the pgsql DSN sets `connect_timeout`,
+and a circuit breaker skips the database for one second after a connection failure. Later
+ingest messages go to the retry topic immediately. Due retry messages are republished
+without incrementing `x-attempts` while the circuit is open, so an outage does not burn
+the retry budget.
+
+Known limitation, left as-is for now: the retry topic is Kafka offset order, not
+`x-retry-at` order. While a message is not due, the retry consumer republishes it to the
+tail and immediately reads the next offset. A later due message on the same partition is
+applied without waiting for the earlier backoff. The cost is a busy loop: each not-due
+message is copied again as soon as it is read, so the retry topic fills with deferred
+copies and the consumer spends CPU and Kafka I/O circulating them until `x-retry-at`.
+
+The correct fix is one delay topic per backoff step (200 ms, 400 ms, 800 ms, 1.6 s), each
+with its own consumer. A message then waits on the topic that matches its delay, a later
+due message on a shorter-delay topic is not held behind a longer backoff, and the retry
+path does not need to republish not-due copies. Sleeping on the current single retry
+topic until `x-retry-at` would stop the busy loop and would also block a later due
+message behind an earlier one that is still waiting.
+
 - Rejected: sleeping in the main consume loop (blocks every partition that instance owns).
 - Rejected: a router that puts the message back on `mt5.trade-events` (retries sit in front
   of new events, and the topic fills with up to five copies).
-- Rejected: one topic per delay (five consumers; republishing a not-yet-due message to the
-  tail is enough).
+- Rejected: sleeping on the retry consumer until `x-retry-at` (head-of-line blocking: a
+  later due message waits for an earlier not-due message on the same partition).
+- Deferred: one delay topic per backoff step. This is the intended fix for the busy loop
+  above; Task 2 keeps the single retry topic and republish-to-tail.
 
 ### D5. Poison messages and offsets
 

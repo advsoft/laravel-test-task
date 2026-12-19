@@ -30,6 +30,13 @@
         <env name="DB_USERNAME" value="trade_ledger" force="true"/>
         <env name="DB_PASSWORD" value="trade_ledger" force="true"/>
         <env name="DB_URL" value="" force="true"/>
+        <server name="DB_CONNECTION" value="pgsql" force="true"/>
+        <server name="DB_HOST" value="postgres" force="true"/>
+        <server name="DB_PORT" value="5432" force="true"/>
+        <server name="DB_DATABASE" value="trade_ledger_test" force="true"/>
+        <server name="DB_USERNAME" value="trade_ledger" force="true"/>
+        <server name="DB_PASSWORD" value="trade_ledger" force="true"/>
+        <server name="DB_URL" value="" force="true"/>
         <env name="MAIL_MAILER" value="array" force="true"/>
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="SESSION_DRIVER" value="array" force="true"/>
