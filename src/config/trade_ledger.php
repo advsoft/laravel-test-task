@@ -16,6 +16,12 @@ return [
     'retry' => [
         'max_attempts' => (int) env('TRADE_LEDGER_RETRY_MAX_ATTEMPTS', 5),
         'base_delay_ms' => (int) env('TRADE_LEDGER_RETRY_BASE_DELAY_MS', 200),
+        'jitter_ratio' => env('TRADE_LEDGER_RETRY_JITTER_RATIO', '0.20'),
+    ],
+
+    'ingestion' => [
+        'log_channel' => env('TRADE_LEDGER_INGESTION_LOG_CHANNEL', 'ingestion'),
+        'db_circuit_cooldown_ms' => (int) env('TRADE_LEDGER_DB_CIRCUIT_COOLDOWN_MS', 1000),
     ],
 
     'api' => [
