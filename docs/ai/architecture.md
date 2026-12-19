@@ -53,7 +53,7 @@ The Laravel application lives in `src/`. Compose, `docker/`, `docs/`, and the br
 ```
 src/
   app/
-    Actions/            GetAccountSummaryAction, ...
+    Actions/            GetAccountSummaryAction, SymbolSummary, ...
     Casts/              DecimalString
     Console/Commands/   ConsumeTradeEvents, ConsumeTradeRetries, SimulateTrades, VerifyLedger, SeedPositionHistory, ExplainSummary, FetchQuotes
     Enums/              EventType, PositionSide, PositionStatus, LedgerEntryType, InboxOutcome, ApiErrorCode, DlqReason, ProcessingOutcome, PricingFailureReason, CachedQuoteState, QuoteSource
@@ -68,6 +68,7 @@ src/
     Http/Requests/      LoginRequest, ListPositionsRequest, SummaryRequest
     Http/Resources/     TradingAccountResource, PositionResource, SymbolSummaryResource
     Ingestion/          TradeEventPayload, AppliesTradeEvents, TradeEventProcessor, RetryPolicy, PublishesRetries, RetryPublisher, DeadLetterPublisher, KafkaHeaders, RawBodyDeserializer, IngestMessageHandler, RetryMessageHandler, DatabaseCircuitBreaker
+    Performance/        PositionHistorySeeder, HistorySymbols, HistorySymbol
     Simulation/         TradeSimulator, SymbolCatalog, SymbolSpec
     Models/             User, TradingAccount, Position, LedgerEntry, EventInbox
     Policies/           TradingAccountPolicy

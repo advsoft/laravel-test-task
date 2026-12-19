@@ -75,12 +75,18 @@ CREATE INDEX positions_closed_summary_idx ON positions (trading_account_id, clos
   day granularity), caching the response in Redis (closed history is immutable, so this is
   safe for past ranges).
 
+The index migration `2026_12_19_000005_add_positions_closed_summary_index` must stay the
+latest migration so `migrate:rollback --step=1` drops only that index. The migration
+uses `CREATE INDEX CONCURRENTLY IF NOT EXISTS`. If that build fails, PostgreSQL can keep
+an `INVALID` index of the same name; drop it with `DROP INDEX CONCURRENTLY IF EXISTS
+positions_closed_summary_idx` and migrate again.
+
 ## Acceptance checklist
 
-- [ ] Endpoint returns correct per-symbol aggregates as strings (test with known fixtures).
-- [ ] Boundaries: a position closed exactly at `to` is excluded, at `from` included (test).
-- [ ] Open positions are never counted (test).
-- [ ] Other client's account returns 404; invalid dates return 422 in the error envelope (test).
-- [ ] Seeder loads 1,000,000+ closed positions; `ledger:verify` passes afterwards.
-- [ ] Before and after plans captured; after uses Index Only Scan with `Heap Fetches: 0` or near 0.
-- [ ] `docs/performance.md` written; JOURNEY updated with the indexing decision.
+- [x] Endpoint returns correct per-symbol aggregates as strings (test with known fixtures).
+- [x] Boundaries: a position closed exactly at `to` is excluded, at `from` included (test).
+- [x] Open positions are never counted (test).
+- [x] Other client's account returns 404; invalid dates return 422 in the error envelope (test).
+- [x] Seeder loads 1,000,000+ closed positions; `ledger:verify` passes afterwards.
+- [x] Before and after plans captured; after uses Index Only Scan with `Heap Fetches: 0` or near 0.
+- [x] `docs/performance.md` written; JOURNEY updated with the indexing decision.

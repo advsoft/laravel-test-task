@@ -23,6 +23,16 @@ final class TradeLedgerConfig
         return $this->positiveInt('api.positions_max_per_page');
     }
 
+    public function summaryDefaultDays(): int
+    {
+        return $this->positiveInt('api.summary_default_days');
+    }
+
+    public function summaryMaxDays(): int
+    {
+        return $this->positiveInt('api.summary_max_days');
+    }
+
     public function eventsTopic(): string
     {
         return $this->nonEmptyString('topics.events');
