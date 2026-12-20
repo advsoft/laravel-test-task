@@ -4,6 +4,12 @@ Laravel 13 service that ingests MT5 trade events from Kafka and serves account b
 
 ## Start
 
+On macOS, make the Postgres init script executable before the first start:
+
+```bash
+chmod +x docker/postgres/init/01-test-db.sh
+```
+
 ```bash
 docker compose up -d
 ```
